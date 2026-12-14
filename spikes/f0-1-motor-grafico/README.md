@@ -51,6 +51,22 @@ Em `src/scene/`:
 - `SceneSvg.tsx` — saída SVG do `SceneModel` (moldura, eixos, séries recortadas,
   marcas inclinadas da quebra nas duas molduras, rótulo do máximo real cortado).
 
+## Traços densos em Canvas 2D (`src/dense/`)
+
+Caminho sem WebGL para muitos pontos (tarefa 3 / spike 1b):
+
+- `decimate.ts` — decimação **mínimo/máximo por coluna de pixels**: uma passagem
+  O(n) sobre as amostras visíveis guarda `(minY, maxY)` por coluna; o desenho
+  vira um zigue-zague que preserva picos finos.
+- `denseSeries.ts` — dataset denso e determinístico (3 curvas ≈ 200 mil pontos)
+  em `Float64Array`.
+- `decimate.worker.ts` — Web Worker que decima com os `ArrayBuffer` transferidos
+  (zero-cópia) entre Worker e interface.
+- `decimatorClient.ts` — pool de Workers (um por curva) com "ping-pong" dos
+  buffers e coalescência de pedidos; cai para modo síncrono sem `Worker`.
+- `CanvasPlot.tsx` — Canvas 2D hi-DPI com zoom (roda), arrasto (pan), duplo
+  clique (reinicia) e HUD de fps / quadro p95 / tempo de decimação.
+
 ### Verificação (sem abrir o WebView)
 
 Os scripts em `scripts/` rodam via `esbuild` + Node (o `esbuild.exe` local fica
@@ -61,10 +77,15 @@ em `node_modules/.pnpm/@esbuild+win32-x64@*/node_modules/@esbuild/win32-x64/`):
 - `scripts/render-svg.tsx` — renderiza a cena para SVG (headless, via
   `react-dom/server.browser`), confere os `id`s prefixados e grava
   `out/drx-scene.svg` para inspeção.
+- `scripts/check-decimate.ts` — correção da decimação (preserva extremos,
+  recorte por janela) e desempenho (lote de 200 mil e 1 milhão de pontos).
+
+> Os tempos de `check-decimate.ts` vêm do Node/V8 nesta máquina; NÃO valem para
+> os webviews reais do Tauri. A medição no WebView2 é da tarefa 6.
 
 ## Estado das tarefas
 
 Ver `.kiro/specs/f0-1-motor-grafico/tasks.md`. Cobertas: **tarefa 1**
-(inicialização) e **tarefa 2** (`SceneModel` + quebra de eixo no `y` +
-prefixação de `id`s). As tarefas seguintes preenchem a decimação em Canvas, o
-texto científico e a exportação SVG/PDF/PNG via `resvg`.
+(inicialização), **tarefa 2** (`SceneModel` + quebra de eixo + `id`s prefixados)
+e **tarefa 3** (decimação min/max + Canvas 2D + interação). As tarefas seguintes
+preenchem o texto científico (`Arimo`) e a exportação SVG/PDF/PNG via `resvg`.
