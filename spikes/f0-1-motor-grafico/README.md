@@ -35,9 +35,36 @@ O backend Rust vive em `src-tauri/`. Verificação isolada:
 cargo check   # dentro de src-tauri/
 ```
 
+## Modelo de cena (`SceneModel`)
+
+Em `src/scene/`:
+
+- `types.ts` — `FigureSpec` simplificado (eixos, séries, quebras).
+- `piecewiseScale.ts` — escala linear por partes (base da quebra de eixo):
+  o eixo vira uma lista de trechos visíveis, cada um com sua `scaleLinear` e
+  recorte; a faixa removida mapeia para `null`.
+- `sceneModel.ts` — geometria mm→pixel, escalas `x`/`y`, marcas, fronteiras de
+  quebra, séries quebradas por trecho e o helper OBRIGATÓRIO `svgId()`/`svgRef()`
+  que prefixa todo `id` interno do SVG com o `id` da figura.
+- `drxSample.ts` — DRX sintético determinístico (pico ~18.475 nominal + dez
+  picos 400–1.600) e o `FigureSpec` com quebra `y` de 2.400 a 17.000.
+- `SceneSvg.tsx` — saída SVG do `SceneModel` (moldura, eixos, séries recortadas,
+  marcas inclinadas da quebra nas duas molduras, rótulo do máximo real cortado).
+
+### Verificação (sem abrir o WebView)
+
+Os scripts em `scripts/` rodam via `esbuild` + Node (o `esbuild.exe` local fica
+em `node_modules/.pnpm/@esbuild+win32-x64@*/node_modules/@esbuild/win32-x64/`):
+
+- `scripts/check-scene.ts` — asserções numéricas da escala por partes, da
+  prefixação de `id`s e do máximo cortado.
+- `scripts/render-svg.tsx` — renderiza a cena para SVG (headless, via
+  `react-dom/server.browser`), confere os `id`s prefixados e grava
+  `out/drx-scene.svg` para inspeção.
+
 ## Estado das tarefas
 
-Ver `.kiro/specs/f0-1-motor-grafico/tasks.md`. Esta casca cobre a **tarefa 1**
-(inicialização mínima do projeto). As tarefas seguintes preenchem o
-`SceneModel`, a decimação em Canvas, o texto científico e a exportação
-SVG/PDF/PNG via `resvg`.
+Ver `.kiro/specs/f0-1-motor-grafico/tasks.md`. Cobertas: **tarefa 1**
+(inicialização) e **tarefa 2** (`SceneModel` + quebra de eixo no `y` +
+prefixação de `id`s). As tarefas seguintes preenchem a decimação em Canvas, o
+texto científico e a exportação SVG/PDF/PNG via `resvg`.

@@ -1,30 +1,49 @@
 import { getVersion } from "@tauri-apps/api/app";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { DRX_MAX_COUNTS, makeDrxFigureSpec } from "./scene/drxSample";
+import { SceneModel } from "./scene/sceneModel";
+import { SceneSvg } from "./scene/SceneSvg";
 
 /**
- * Casca mínima do Spike 1 (F0-1).
+ * Spike 1 (F0-1) — tarefa 2.
  *
- * As tarefas seguintes (SceneModel, decimação/Canvas, texto científico,
- * exportação SVG/PDF/PNG via resvg) preenchem esta casca. Aqui apenas
- * confirmamos que o frontend React sobe dentro do WebView do Tauri 2 e
- * consegue conversar com o backend Rust.
+ * Renderiza o `SceneModel` para o caso de aceite: DRX sintético com pico de
+ * 18.475 contagens e dez picos entre 400 e 1.600, com quebra de eixo no eixo
+ * `y` (2.400 a 17.000), marcas inclinadas nas duas molduras e rótulo do máximo
+ * cortado. Os `id`s internos do SVG são prefixados com o `id` da figura.
  */
 function App() {
   const [tauriVersion, setTauriVersion] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+
+  const scene = useMemo(() => new SceneModel(makeDrxFigureSpec()), []);
 
   useEffect(() => {
     getVersion()
       .then(setTauriVersion)
-      .catch((e: unknown) => setError(String(e)));
+      .catch(() => setTauriVersion(null));
   }, []);
 
   return (
     <main>
-      <h1>PlotFast — Spike F0-1</h1>
-      <p>Protótipo isolado do motor gráfico próprio (SVG + Canvas 2D sobre D3).</p>
-      {tauriVersion && <p>Ponte Tauri ativa. Versão do app: {tauriVersion}.</p>}
-      {error && <p>Frontend fora do Tauri (dev no navegador): {error}</p>}
+      <h1>PlotFast — Spike F0-1 · SceneModel + quebra de eixo</h1>
+      <p>
+        DRX sintético com pico dominante (~{DRX_MAX_COUNTS.toLocaleString("pt-BR")}{" "}
+        contagens nominais) e dez picos secundários (400–1.600), quebra de eixo
+        no eixo <code> y</code> de 2.400 a 17.000.
+        {tauriVersion
+          ? ` Ponte Tauri ativa (v${tauriVersion}).`
+          : " (frontend fora do Tauri)"}
+      </p>
+      <div
+        style={{
+          display: "inline-block",
+          border: "1px solid #ddd",
+          padding: 8,
+          background: "#fff",
+        }}
+      >
+        <SceneSvg scene={scene} />
+      </div>
     </main>
   );
 }
