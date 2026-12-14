@@ -1,0 +1,43 @@
+# Dependências e builds (JS / Rust / C++ / Tauri)
+node_modules/
+.pnpm-store/
+dist/
+build/
+out/
+target/
+native/build/
+*.tsbuildinfo
+
+# Protótipo HTML legado (mantido apenas como referência local; tem repo próprio plotfast-html)
+plotfast-html/
+
+# Exportações redundantes do plano e arquivos pesados de apoio
+planejamento/plano_escrito/formatos_alternativos/
+
+# Dados privados de teste (pertencem ao repo privado plotfast-test-data)
+*.dat
+*.raw
+*.brml
+*.xrdml
+*.spc
+*.par
+*.fid
+!golden/**/*
+!tests/fixtures/**/*
+
+# Segredos, chaves e variáveis locais
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+
+# Arquivos locais pessoais de agentes / editores
+CLAUDE.local.md
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log

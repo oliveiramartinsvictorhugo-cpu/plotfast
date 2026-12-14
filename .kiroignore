@@ -1,0 +1,17 @@
+# Arquivos ignorados pelo Kiro para economizar contexto e evitar leituras redundantes
+
+# Exportações redundantes do plano (as fontes primárias são os .md)
+planejamento/plano_escrito/formatos_alternativos/
+
+# Bibliotecas de terceiros e bundles visuais pesados dos mockups
+planejamento/mockup_visual/telas_individuais/*/vendor/
+planejamento/mockup_visual/telas_individuais/*/support.js
+planejamento/mockup_visual/conjunto/
+
+# Segredos e dados locais sensíveis (quando existirem)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/

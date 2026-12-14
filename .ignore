@@ -1,0 +1,9 @@
+# Regras de busca/indexação (respeitadas por ripgrep e ferramentas CLI como Codex)
+
+# Exportações redundantes do plano (use os arquivos .md)
+planejamento/plano_escrito/formatos_alternativos/
+
+# Bibliotecas de terceiros e bundles dos mockups
+planejamento/mockup_visual/telas_individuais/*/vendor/
+planejamento/mockup_visual/telas_individuais/*/support.js
+planejamento/mockup_visual/conjunto/
