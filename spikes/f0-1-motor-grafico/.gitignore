@@ -1,0 +1,6 @@
+# Dependências e builds do spike isolado
+node_modules/
+dist/
+target/
+*.tsbuildinfo
+.vite/

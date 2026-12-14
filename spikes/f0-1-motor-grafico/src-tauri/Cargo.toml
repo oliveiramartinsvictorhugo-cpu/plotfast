@@ -1,0 +1,21 @@
+[package]
+name = "plotfast-spike-f0-1"
+version = "0.0.0"
+description = "Spike 1 (F0-1): protótipo isolado do motor gráfico próprio em Tauri 2."
+authors = ["PlotFast"]
+edition = "2021"
+rust-version = "1.77.2"
+default-run = "plotfast-spike-f0-1"
+
+[lib]
+name = "plotfast_spike_f0_1_lib"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# resvg/usvg entram na tarefa 5 (exportação SVG -> PNG).
