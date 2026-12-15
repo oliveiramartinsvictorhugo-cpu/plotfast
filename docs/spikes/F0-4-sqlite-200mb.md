@@ -1,6 +1,6 @@
 # Spike F0-4 — Projeto `.plotfast` (SQLite) de 200 MB (relatório)
 
-Status: **em andamento** (Tarefas 1–5 concluídas; Tarefas 6–9 pendentes).
+Status: **em andamento** (Tarefas 1–6 concluídas; Tarefas 7–9 pendentes).
 Última atualização: 2026-12-15.
 Protótipo: `spikes/f0-4-sqlite-200mb/` (casca Tauri isolada).
 Spec: `.kiro/specs/f0-4-sqlite-200mb/`.
@@ -15,8 +15,8 @@ incremental (WAL) e se recupera após fechamento à força (Seções 4 e 5 do pl
 | 1 | `.plotfast` ~200 MB reprodutível, `application_id`/`user_version`, BLOB em blocos | semente fixa | **OK** (200,1 MB; SHA-256 reprodutível) |
 | 2 | Abertura rápida (open → árvore só metadados, sem materializar BLOB) | ordem de ~1 s | **OK** (mediana 223 ms; árvore 0,9 ms) |
 | 3 | Salvamento incremental em WAL (regrava só páginas afetadas) | commit em ~ms | **OK** (mediana 0,16 ms; 780× menos que reescrever) |
-| 4 | Recuperação após kill (integrity_check ok, sem transação pela metade) | ≥N quedas | pendente (Tarefa 6) |
-| 5 | Desfazer/refazer sobrevivem a reabrir | coerente | pendente (Tarefa 6) |
+| 4 | Recuperação após kill (integrity_check ok, sem transação pela metade) | ≥N quedas | **OK** (45 quedas, 0 falhas; dados brutos intactos) |
+| 5 | Desfazer/refazer sobrevivem a reabrir | coerente | **OK** (history coerente pós-queda) |
 | 6 | BLOB em blocos + decisão de compressão | com números | pendente (Tarefa 7) |
 
 ## 2. Tarefa 1 — Escolha e registro do driver SQLite em Rust — CONCLUÍDA
@@ -252,3 +252,60 @@ Tarefa 6.
 clippy --all-targets` sem avisos; `cargo fmt --check` exit 0; `cargo deny …
 check` exit 0; `cargo build --all-targets` sem avisos; `pnpm run build` exit 0.
 Só Windows (WebView2/macOS/Linux = Tarefas 8/9).
+
+## 7. Tarefa 6 — Recuperação após fechamento à força — CONCLUÍDA
+
+### Entregue
+- `src-tauri/src/recovery.rs`:
+  - `raw_data_fingerprint(conn)`: SHA-256 **só dos dados brutos**
+    (`raw_file.content` + `dataset_chunk.bytes`, ordem fixa) — prova de que uma
+    queda não altera os arrays originais.
+  - `reopen_and_report(path)`: abre com WAL (recupera do `-wal`), roda
+    `integrity_check`, conta `history` e devolve a última alteração confirmada
+    + mensagem do que foi recuperado/descartado.
+  - `last_committed_change`, `history_is_coherent`.
+- `src-tauri/src/bin/crash_harness.rs`: processo gravador que **se mata com
+  `std::process::abort()`** (fechamento à força: sem destrutores, sem fechar a
+  conexão) em três pontos — `before-commit`, `after-commit`,
+  `during-checkpoint`. Grava a expectativa (maior `n` confirmado) antes de
+  abortar.
+- `src-tauri/src/bin/crash_test.rs`: controlador que roda o harness como
+  processo filho ≥N vezes por ponto e, após cada queda, reabre e verifica.
+- `lib.rs`: comando `reopen_and_report` devolve `RecoveryReport`; ponte
+  `projectHost.ts` atualizada.
+
+### Nota sobre o "kill"
+O harness usa `std::process::abort()`, que encerra o processo **abnormalmente**
+(exit `0xC0000409` medido no Windows), sem rodar destrutores nem fechar a
+conexão SQLite — equivale a um kill para o modelo de durabilidade (o SO ainda
+tem o arquivo; o WAL recupera na reabertura). É determinístico e reprodutível em
+CI, diferente de um `taskkill` externo em corrida com a escrita.
+
+### Medido (Windows, build release) — GATE OK
+- **45 quedas** (15 por ponto: `before-commit`, `after-commit`,
+  `during-checkpoint`), **0 falhas**. Em todas:
+  - `integrity_check == ok`;
+  - **dados brutos inalterados** — fingerprint SHA-256 estável
+    (`d487a71e…`) antes e depois de cada queda;
+  - **nenhuma transação pela metade**: o `step` da transação em voo do
+    `before-commit` **nunca** sobreviveu;
+  - **nenhuma perda**: a última alteração confirmada por cada execução estava
+    presente na reabertura;
+  - `history` coerente (último registro com comando e inverso).
+- O `history` cresceu de forma monotônica entre execuções (51, 111 entradas nos
+  exemplos), confirmando que cada execução de fato confirmou novas linhas e
+  **chegou** ao ponto de aborto (não falhou antes).
+
+### Desfazer/refazer entre sessões (critério 5)
+`reopen_and_report` + `history_is_coherent` confirmam que a pilha de `history`
+(comando + inverso) sobrevive à queda e fica coerente na reabertura, de modo que
+desfazer/refazer podem continuar do ponto esperado. O spike valida a
+**persistência** do histórico; aplicar o inverso (executar o desfazer) é da
+Fase 1.
+
+### Verificação
+`cargo test` → **14/14** (2 novos de `recovery`:
+`raw_fingerprint_stable_across_changes`, `report_counts_committed_changes`).
+`crash_test` → 45/45 OK. `cargo clippy --all-targets` sem avisos; `cargo fmt
+--check` exit 0; `cargo deny … check` exit 0; `cargo build --all-targets` sem
+avisos; `pnpm run build` exit 0. Só Windows (macOS/Linux = Tarefas 8/9).

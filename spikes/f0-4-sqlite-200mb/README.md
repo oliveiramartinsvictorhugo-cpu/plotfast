@@ -43,6 +43,20 @@ inverso). Medido no Windows (release, 200,1 MB, 200 alterações): commit **medi
 0,16 ms**, `-wal` ~20 KiB/alteração, checkpoint TRUNCATE ~4 ms. Reescrever o
 arquivo inteiro custaria ~123 ms (**~780×** o commit incremental).
 
+## Recuperação após fechamento à força (Tarefa 6)
+
+```sh
+# a partir de src-tauri/ — compile os dois binários primeiro
+cargo build --release --bin crash_harness --bin crash_test
+cargo run   --release --bin crash_test -- caminho/projeto.plotfast [reps_por_ponto]
+```
+
+`crash_harness` se mata com `abort()` (fechamento à força) em três pontos
+(`before-commit`, `after-commit`, `during-checkpoint`); `crash_test` roda-o N×
+por ponto e, após cada queda, reabre e confere `integrity_check`, fingerprint
+dos dados brutos, `history` e ausência de transação pela metade. Medido no
+Windows: **45 quedas, 0 falhas**.
+
 ## Estado (Tarefa 2 — scaffold)
 
 - Frontend React + Vite + TypeScript mínimo (`src/`), com um botão que testa a

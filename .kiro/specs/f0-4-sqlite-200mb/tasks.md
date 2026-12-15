@@ -35,8 +35,13 @@
   - **Durabilidade:** alteração confirmada sobrevive a fechar/reabrir a conexão (teste `change_is_durable_across_reopen`); durabilidade após kill = Tarefa 6.
   - **Verificado (rodei):** `cargo test` **12/12** (3 novos de `save`); `cargo clippy --all-targets` limpo; `cargo fmt --check` exit 0; `cargo deny … check` exit 0; `cargo build --all-targets` sem avisos; `pnpm run build` exit 0. Só Windows (WebView2/macOS/Linux = Tarefas 8/9).
 
-- [ ] 6. Implementar e rodar o harness de fechamento à força (`src/bin/crash_harness.rs`). — gravador que roda transações e é morto com kill em pontos variados (antes do commit; após commit/antes do checkpoint; durante o checkpoint); ≥N repetições por ponto (sugestão 10). Reabertura valida `integrity_check == ok`, nenhuma transação pela metade, dados brutos inalterados (SHA-256), `history` coerente. `reopen_and_report` informa o que foi recuperado/descartado (Seção 5). Confirmar desfazer/refazer entre sessões (critério 5).
+- [x] 6. Implementar e rodar o harness de fechamento à força (`src/bin/crash_harness.rs`). — gravador que roda transações e é morto com kill em pontos variados (antes do commit; após commit/antes do checkpoint; durante o checkpoint); ≥N repetições por ponto (sugestão 10). Reabertura valida `integrity_check == ok`, nenhuma transação pela metade, dados brutos inalterados (SHA-256), `history` coerente. `reopen_and_report` informa o que foi recuperado/descartado (Seção 5). Confirmar desfazer/refazer entre sessões (critério 5).
   - Gate da tarefa: nenhuma reabertura corrompe o arquivo nem altera dados brutos; aviso de recuperação coerente em todas as execuções.
+  - **Entregue:** `src-tauri/src/recovery.rs` (`raw_data_fingerprint` SHA-256 só dos dados brutos; `reopen_and_report` com `integrity_check` + estado do `history`; `last_committed_change`, `history_is_coherent`). `src-tauri/src/bin/crash_harness.rs` (gravador que se mata com `std::process::abort()` em `before-commit`/`after-commit`/`during-checkpoint`, com `base` de ids único por execução). `src-tauri/src/bin/crash_test.rs` (controlador: roda o harness como filho N× por ponto e verifica após cada queda). `lib.rs`: `reopen_and_report` devolve `RecoveryReport`; ponte atualizada.
+  - **Nota sobre o kill:** `abort()` encerra o processo abnormalmente (medido exit `0xC0000409` no Windows), sem destrutores nem fechar a conexão — equivale a kill para a durabilidade do SQLite; determinístico e reprodutível em CI.
+  - **Medido (release) — GATE OK:** **45 quedas (15/ponto), 0 falhas.** Em todas: `integrity_check == ok`; dados brutos inalterados (fingerprint SHA-256 `d487a71e…` estável); nenhuma transação pela metade (step in-flight do `before-commit` nunca sobreviveu); nenhuma perda (última confirmada presente); `history` coerente. O `history` cresceu de forma monotônica (51/111 entradas nos exemplos), provando que cada execução chegou ao ponto de aborto.
+  - **Critério 5:** `history_is_coherent` confirma comando + inverso persistidos após a queda; aplicar o inverso (executar o desfazer) é da Fase 1.
+  - **Verificado (rodei):** `cargo test` **14/14** (2 novos de `recovery`); `crash_test` 45/45; clippy `--all-targets` limpo; `cargo fmt --check` exit 0; `cargo deny … check` exit 0; `cargo build --all-targets` sem avisos; `pnpm run build` exit 0. Só Windows (macOS/Linux = Tarefas 8/9).
 
 - [ ] 7. Medir BLOBs em blocos e decidir a compressão. — repetir abertura/leitura aleatória/commit com tamanhos de bloco 64 KiB / 256 KiB / 1 MiB; medir com e sem compressão rápida por bloco (ex.: `zstd` baixo ou `lz4`) o par (razão de compressão, tempo de abertura/salvamento). Decidir e registrar a escolha (incluindo "nenhuma") com os números. Crate de compressão, se entrar, passa por `cargo deny` + `THIRD_PARTY.md`. Seção 5.
   - Gate da tarefa: tamanho de bloco e decisão de compressão escolhidos com evidência numérica.
@@ -47,11 +52,11 @@
 - [ ] 9. Rodar a verificação e registrar o relatório. — `cargo fmt --check` + `cargo clippy --locked` + `cargo test`, `cargo deny check`, `pnpm exec tsc --noEmit` / `pnpm exec vite build`; relatório em `docs/spikes/F0-4-sqlite-200mb.md` com medições reais (tamanho, abertura, commit incremental, resultado de ≥N quedas com `integrity_check`, tamanho de bloco, decisão de compressão, plataformas, horas); alimentar o ADR do formato de projeto (a conferir); registrar no devlog.
 
 ## Critérios de saída (gate)
-- [ ] `.plotfast` SQLite de ~200 MB gerado de forma reprodutível, com `application_id`/`user_version` e arrays em BLOBs por bloco.
-- [ ] Abertura rápida: open → árvore (só metadados) dentro do alvo, sem materializar BLOBs; tempo medido e registrado.
-- [ ] Salvamento incremental em WAL: commit de alteração pequena em ~ms, sem escalar com os 200 MB; crescimento do `-wal` e custo do checkpoint medidos.
-- [ ] Recuperação após kill: ≥N quedas em pontos variados, todas com `integrity_check == ok`, sem transação pela metade, dados brutos inalterados, `history` coerente, aviso de recuperação.
-- [ ] Desfazer/refazer continuam do ponto esperado após reabrir.
-- [ ] Tamanho de bloco e compressão decididos com números reais.
-- [ ] Relatório em `docs/spikes/F0-4-sqlite-200mb.md`; veredito (confirma/reprova SQLite+WAL) alimentando o ADR do formato de projeto.
-- [ ] macOS/Linux: medir em CI quando houver runner (registrar se não coberto nesta sessão).
+- [x] `.plotfast` SQLite de ~200 MB gerado de forma reprodutível, com `application_id`/`user_version` e arrays em BLOBs por bloco. — 200,1 MB; SHA-256 reprodutível (Tarefa 3).
+- [x] Abertura rápida: open → árvore (só metadados) dentro do alvo, sem materializar BLOBs; tempo medido e registrado. — mediana 223 ms (árvore 0,9 ms); Tarefa 4.
+- [x] Salvamento incremental em WAL: commit de alteração pequena em ~ms, sem escalar com os 200 MB; crescimento do `-wal` e custo do checkpoint medidos. — commit mediana 0,16 ms; Tarefa 5.
+- [x] Recuperação após kill: ≥N quedas em pontos variados, todas com `integrity_check == ok`, sem transação pela metade, dados brutos inalterados, `history` coerente, aviso de recuperação. — 45 quedas, 0 falhas; Tarefa 6.
+- [x] Desfazer/refazer continuam do ponto esperado após reabrir. — `history` coerente pós-queda (persistência); aplicar inverso = Fase 1.
+- [ ] Tamanho de bloco e compressão decididos com números reais. — Tarefa 7.
+- [ ] Relatório em `docs/spikes/F0-4-sqlite-200mb.md`; veredito (confirma/reprova SQLite+WAL) alimentando o ADR do formato de projeto. — Tarefa 9.
+- [ ] macOS/Linux: medir em CI quando houver runner (registrar se não coberto nesta sessão). — Tarefas 8/9.

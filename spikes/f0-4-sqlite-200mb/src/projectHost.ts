@@ -45,6 +45,13 @@ export interface ChangeResult {
   commitMs: number;
 }
 
+export interface RecoveryReport {
+  integrityOk: boolean;
+  historyCount: number;
+  lastCommittedChange: number | null;
+  message: string;
+}
+
 /** Ponte fina para o núcleo Rust. Uma instância por aplicação. */
 export const PlotFastHost = {
   /** Teste de ponte: deve devolver "pong". */
@@ -84,8 +91,8 @@ export const PlotFastHost = {
     return invoke<[number, number]>("checkpoint", { path });
   },
 
-  /** Reabre após kill e relata o que foi recuperado. Tarefa 6. */
-  reopenAndReport(path: string): Promise<string> {
-    return invoke<string>("reopen_and_report", { path });
+  /** Reabre após fechamento à força e relata o que foi recuperado/descartado. */
+  reopenAndReport(path: string): Promise<RecoveryReport> {
+    return invoke<RecoveryReport>("reopen_and_report", { path });
   },
 };

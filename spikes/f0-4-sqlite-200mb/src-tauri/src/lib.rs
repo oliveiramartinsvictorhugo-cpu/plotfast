@@ -6,6 +6,7 @@
 
 pub mod gen;
 pub mod project;
+pub mod recovery;
 pub mod save;
 pub mod schema;
 pub mod tree;
@@ -91,11 +92,12 @@ fn checkpoint(path: String) -> Result<(i32, i32), String> {
     save::checkpoint_truncate(&conn).map_err(|e| e.to_string())
 }
 
-/// Reabre após fechamento à força e informa o que foi recuperado/descartado
-/// (Tarefa 6). Stub.
+/// Reabre após fechamento à força e informa o que foi recuperado/descartado:
+/// `integrity_check`, contagem de `history` e a última alteração confirmada
+/// (Tarefa 6).
 #[tauri::command]
-fn reopen_and_report(_path: String) -> Result<String, String> {
-    Err("reopen_and_report: pendente da Tarefa 6 (recuperação)".to_string())
+fn reopen_and_report(path: String) -> Result<recovery::RecoveryReport, String> {
+    recovery::reopen_and_report(&path).map_err(|e| e.to_string())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
