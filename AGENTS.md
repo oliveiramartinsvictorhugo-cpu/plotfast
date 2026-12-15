@@ -6,7 +6,8 @@ O protótipo legado em `plotfast-html/PlotFast.html` (IV, TG-DTA, DRX, Magnetism
 ## 1. Navegação obrigatória (economize contexto e cota)
 - **Antes de ler planos extensos:** consulte `docs/INDEX.md` e abra apenas a seção ou faixa de linhas necessária nos `.md` de `planejamento/plano_escrito/`. Nunca carregue um arquivo de plano inteiro sem necessidade.
 - **Ao iniciar qualquer sessão:** leia `docs/memory/INDEX.md` e a última entrada em `docs/devlog/` para retomar o estado atual.
-- **Hierarquia de autoridade:** `docs/adr/` (decisões fechadas) > `planejamento/plano_escrito/parte3/Plano (parte 3) — seção 26.md` (motor gráfico, hotbar, quebra de eixo) > restante de `planejamento/plano_escrito/` (respeitando as 114 decisões aceitas em 08/12/2026 + decisões 26.1–26.7 aceitas em 14/12/2026).
+- **Hierarquia de autoridade:** `docs/adr/` (decisões fechadas) > `planejamento/plano_escrito/parte3/Plano (parte 3) — seção 26.md` (motor gráfico, hotbar, quebra de eixo) + mockups atualizados de `15/12/2026` em `planejamento/mockup_visual/telas_individuais/` > restante de `planejamento/plano_escrito/` (respeitando as 114 decisões aceitas em 08/12/2026 + decisões 26.1–26.7 aceitas em 14/12/2026).
+- **Aviso de atualização (15/12/2026):** Novos mockups visuais de quebra de eixo e barra personalizável (*hotbar*) foram adicionados em `planejamento/mockup_visual/telas_individuais/`. O trabalho já feito no **Spike 1 (`F0-1`, Tarefas 1–4)** continua válido sem retrabalho; conclua as Tarefas 5–7 do spike antes de implementar a UI completa da Fase 1.
 
 ## 2. Colaboração e Troca de Funções (Kiro ↔ Codex)
 Este projeto usa **Kiro.dev** e **OpenAI Codex** de forma intercambiável.

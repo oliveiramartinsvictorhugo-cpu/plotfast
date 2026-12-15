@@ -1,0 +1,31 @@
+{
+  "name": "plotfast-spike-f0-1-motor-grafico",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Spike 1 (F0-1): protótipo isolado do motor gráfico próprio (SVG + Canvas 2D sobre D3) em Tauri 2.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@fontsource/arimo": "^5.3.1",
+    "@tauri-apps/api": "^2.9.0",
+    "d3-scale": "^4.0.2",
+    "opentype.js": "^2.0.2",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.9.0",
+    "@types/d3-scale": "^4.0.9",
+    "@types/opentype.js": "^1.3.10",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "typescript": "~5.9.0",
+    "vite": "^7.1.0"
+  }
+}
