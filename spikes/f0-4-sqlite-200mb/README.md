@@ -68,6 +68,21 @@ Mede 64 KiB/256 KiB/1 MiB × {nenhuma, zstd-3}. Decisão (Windows): **256 KiB, s
 compressão** — a compressão rende só ~10% em float64 ruidoso e dobra a latência
 de leitura aleatória a 256 KiB. Reavaliável na Fase 1 com dados reais.
 
+## Medição na janela WebView2 (Tarefa 8)
+
+```sh
+# a partir desta pasta — compile o crash_harness de debug antes (o app o lança)
+cargo build --manifest-path src-tauri/Cargo.toml --bin crash_harness
+$env:PLOTFAST_AUTOBENCH = '1'; pnpm run tauri dev   # autobench roda ao abrir
+```
+
+Mede pela ponte `PlotFastHost`: open→árvore, commit incremental e o ciclo
+kill→reabrir+relatório (lança o `crash_harness` real). Grava `bench/webview2.json`
+(artefato). Medido (WebView2/Windows): open→árvore mediana **225 ms** (≈ headless),
+recuperação após queda `integrity ok`. O commit pela ponte (~6 ms) é maior que o
+headless (0,16 ms) porque o comando reabre a conexão a cada chamada — na Fase 1 a
+conexão do projeto fica aberta no núcleo.
+
 ## Estado (Tarefa 2 — scaffold)
 
 - Frontend React + Vite + TypeScript mínimo (`src/`), com um botão que testa a

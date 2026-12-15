@@ -95,4 +95,34 @@ export const PlotFastHost = {
   reopenAndReport(path: string): Promise<RecoveryReport> {
     return invoke<RecoveryReport>("reopen_and_report", { path });
   },
+
+  // --- Autobench (Tarefa 8) ---
+
+  /** Gera o .plotfast de ~200 MB de medição e devolve o caminho. */
+  benchPrepare(): Promise<string> {
+    return invoke<string>("bench_prepare");
+  },
+
+  /**
+   * Ciclo kill→reabrir+relatório de verdade: o núcleo lança o crash_harness,
+   * que confirma `committed` alterações e se mata no `abortPoint`; devolve o
+   * relatório de recuperação + tempo de reabertura.
+   */
+  simulateCrashAndReport(
+    path: string,
+    committed: number,
+    abortPoint: "before-commit" | "after-commit" | "during-checkpoint",
+  ): Promise<CrashCycleResult> {
+    return invoke<CrashCycleResult>("simulate_crash_and_report", {
+      path,
+      committed,
+      abortPoint,
+    });
+  },
 };
+
+export interface CrashCycleResult {
+  report: RecoveryReport;
+  harnessExitCode: number | null;
+  reopenMs: number;
+}

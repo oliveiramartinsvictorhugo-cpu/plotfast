@@ -100,6 +100,104 @@ fn reopen_and_report(path: String) -> Result<recovery::RecoveryReport, String> {
     recovery::reopen_and_report(&path).map_err(|e| e.to_string())
 }
 
+// --- Autobench no WebView2 (Tarefa 8) — espelha o padrão do Spike F0-3 ---
+
+/// O frontend pergunta se deve rodar o benchmark automático ao abrir a janela.
+/// Ligado por `PLOTFAST_AUTOBENCH`, sem depender de query/hash na URL.
+#[tauri::command]
+fn bench_requested() -> bool {
+    std::env::var("PLOTFAST_AUTOBENCH").is_ok()
+}
+
+/// Gera (uma vez) o `.plotfast` de ~200 MB de medição num diretório temporário
+/// e devolve o caminho. Usado pelo autobench para medir pela ponte na janela.
+#[tauri::command]
+fn bench_prepare() -> Result<String, String> {
+    let path = std::env::temp_dir()
+        .join("pf_webview_bench.plotfast")
+        .to_string_lossy()
+        .into_owned();
+    gen::generate(&path, &gen::GenConfig::default()).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// Resultado do ciclo kill → reabrir + relatório medido pela ponte (Tarefa 8).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CrashCycleResult {
+    pub report: recovery::RecoveryReport,
+    pub harness_exit_code: Option<i32>,
+    pub reopen_ms: f64,
+}
+
+/// Executa o ciclo de fechamento à força **de verdade** pela ponte: o núcleo
+/// Rust lança o `crash_harness` como processo filho, que confirma `committed`
+/// alterações e se mata com `abort()` no `abort_point`; depois o Rust reabre e
+/// devolve o relatório + o tempo de reabertura. A UI mede o round-trip.
+#[tauri::command]
+fn simulate_crash_and_report(
+    path: String,
+    committed: u64,
+    abort_point: String,
+) -> Result<CrashCycleResult, String> {
+    // Localiza o binário do harness ao lado do executável atual.
+    let mut exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    exe.pop();
+    exe.push(if cfg!(windows) {
+        "crash_harness.exe"
+    } else {
+        "crash_harness"
+    });
+    if !exe.exists() {
+        return Err(format!("crash_harness não encontrado em {exe:?}"));
+    }
+    // base alto e único por relógio para não colidir ids entre execuções.
+    let base = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_micros() as u64 % 1_000_000_000)
+        .unwrap_or(0)
+        + 100_000_000;
+    let status = std::process::Command::new(&exe)
+        .args([
+            path.as_str(),
+            &base.to_string(),
+            &committed.to_string(),
+            &abort_point,
+        ])
+        .status()
+        .map_err(|e| e.to_string())?;
+
+    let t0 = Instant::now();
+    let report = recovery::reopen_and_report(&path).map_err(|e| e.to_string())?;
+    let reopen_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    Ok(CrashCycleResult {
+        report,
+        harness_exit_code: status.code(),
+        reopen_ms,
+    })
+}
+
+/// Grava o JSON do benchmark medido no WebView2 em `bench/<name>.json`, na raiz
+/// do spike. Nome sanitizado (sem path traversal).
+#[tauri::command]
+fn save_bench(name: String, json: String) -> Result<String, String> {
+    let safe: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if safe.is_empty() {
+        return Err("nome de arquivo inválido".into());
+    }
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let spike_root = manifest.parent().unwrap_or(manifest);
+    let dir = spike_root.join("bench");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("criar bench/: {e}"))?;
+    let path = dir.join(format!("{safe}.json"));
+    std::fs::write(&path, json).map_err(|e| format!("gravar {path:?}: {e}"))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -110,7 +208,11 @@ pub fn run() {
             read_chunk,
             apply_change,
             checkpoint,
-            reopen_and_report
+            reopen_and_report,
+            bench_requested,
+            bench_prepare,
+            simulate_crash_and_report,
+            save_bench
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a aplicação Tauri");

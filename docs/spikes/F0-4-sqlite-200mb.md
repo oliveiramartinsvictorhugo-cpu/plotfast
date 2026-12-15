@@ -1,6 +1,6 @@
 # Spike F0-4 — Projeto `.plotfast` (SQLite) de 200 MB (relatório)
 
-Status: **em andamento** (Tarefas 1–7 concluídas; Tarefas 8–9 pendentes).
+Status: **em andamento** (Tarefas 1–8 concluídas; Tarefa 9 pendente).
 Última atualização: 2026-12-15.
 Protótipo: `spikes/f0-4-sqlite-200mb/` (casca Tauri isolada).
 Spec: `.kiro/specs/f0-4-sqlite-200mb/`.
@@ -362,3 +362,57 @@ uniforme por ponto (±0,5%), que é o **pior caso** para compressão de float. D
 reais com menos ruído ou colunas inteiras podem comprimir bem mais; por isso a
 decisão de "nenhuma" é **reavaliável**, não definitiva. O `zstd` fica integrado
 no `blob_bench` para remedir quando houver dados reais (`plotfast-test-data`).
+
+## 9. Tarefa 8 — Medição na janela WebView2 real (via `PlotFastHost`) — CONCLUÍDA
+
+### Método
+Autobench automático na abertura da janela, ligado por `PLOTFAST_AUTOBENCH`
+(espelha o Spike F0-3). `src/bench.ts` mede pela ponte `PlotFastHost`:
+1. `bench_prepare` gera o `.plotfast` de ~200 MB e devolve o caminho;
+2. open → árvore (7 reps, round-trip JS→Rust→JS via `open_project`);
+3. commit incremental (50 reps via `apply_change`, mediana de `commitMs`);
+4. ciclo kill → reabrir + relatório via `simulate_crash_and_report` (o núcleo
+   lança o `crash_harness` real, que confirma e se mata com `abort()`, depois
+   `reopen_and_report`).
+Resultado gravado em `bench/webview2.json` por `save_bench`.
+
+### Medido (WebView2 — Edge/Chromium 159, Windows)
+
+| Métrica | WebView2 (ponte) | Headless (bin) |
+| --- | --- | --- |
+| open → árvore (mediana) | **225,2 ms** (min 220 / max 237) | 223 ms |
+| commit incremental (mediana) | **6,03 ms** (min 1,84) | 0,16 ms |
+| kill → reabrir + relatório | `integrity_ok=true`, **258 ms** | 45/45 quedas ok |
+
+- **Abertura:** 225 ms pela ponte vs. 223 ms headless — praticamente idêntico; a
+  ponte Tauri não adiciona custo perceptível, e o `integrity_check` domina em
+  ambos (como na Tarefa 4). Confirma "abertura rápida" na janela real.
+- **Ciclo de queda:** o `crash_harness` foi lançado de verdade pelo núcleo e se
+  matou com `abort()`; a reabertura pela ponte deu `integrity_check == ok` e
+  relatório coerente (74 entradas de history, última confirmada presente,
+  transação não confirmada descartada). Confirma a recuperação na janela real.
+
+### Diferença no commit (6,03 ms na ponte vs. 0,16 ms headless) — explicada
+Não é custo da ponte. No `save_bench` headless **uma** conexão fica aberta pelas
+200 alterações (cache de página quente, WAL já ativo). Já o comando
+`apply_change` **reabre** a conexão a cada chamada (`open_validated`), então cada
+commit paga a reabertura + cache frio + reativação do WAL. A diferença mede o
+modelo "um comando = uma conexão nova" do spike, não o custo real de um commit
+(que o headless isola em 0,16 ms). **Consequência de design para a Fase 1
+(dedução minha):** manter a conexão do projeto **aberta** no núcleo (uma por
+projeto) em vez de reabrir por comando — elimina esse custo e aproxima o commit
+na UI do número headless. Fora do escopo do spike corrigir isso.
+
+### Verificação e robustez
+- `bench/webview2.json` gerado na janela real, sem arquivo de erro.
+- Bug corrigido durante a tarefa: o React StrictMode (dev) monta o efeito duas
+  vezes → duas execuções do autobench colidiam em ids de `apply_change`
+  (`UNIQUE constraint failed`). Resolvido com guarda síncrona em `maybeAutoBench`
+  e base de id única por execução.
+- `cargo test` 14/14; `cargo clippy --all-targets` limpo; `cargo fmt --check`
+  exit 0; `cargo deny … check` exit 0 (nenhuma crate nova); `pnpm run build`
+  exit 0. O `bench/` é artefato (gitignored).
+
+### Pendente (Tarefa 9)
+macOS (WKWebView) e Linux (WebKitGTK/Ubuntu 22.04) — sem runner nesta sessão;
+medir na CI. Veredito final do spike + ADR do formato de projeto = Tarefa 9.

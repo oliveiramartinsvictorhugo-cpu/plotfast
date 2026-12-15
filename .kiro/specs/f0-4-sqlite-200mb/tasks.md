@@ -51,8 +51,13 @@
   - **Ressalva:** o perfil sintético (ruído uniforme por ponto) é quase pior caso para compressão de float; dados reais podem comprimir mais — decisão de "nenhuma" é reavaliável, não definitiva.
   - **Verificado (rodei):** `blob_bench` 6 combinações ok; `cargo test` **14/14**; `cargo clippy --all-targets` limpo; `cargo fmt --check` exit 0; `cargo deny … check` exit 0 (com zstd). Só Windows.
 
-- [ ] 8. Medir pela ponte na janela real (WebView2 Windows; macOS/Linux em CI se houver runner). — cronometrar open→árvore, commit incremental e o ciclo kill→reabrir+relatório pela UI/`PlotFastHost`; confirmar os gates: abre rápido, salva incremental, recupera após kill. Comparar com os números do harness sem GUI.
+- [x] 8. Medir pela ponte na janela real (WebView2 Windows; macOS/Linux em CI se houver runner). — cronometrar open→árvore, commit incremental e o ciclo kill→reabrir+relatório pela UI/`PlotFastHost`; confirmar os gates: abre rápido, salva incremental, recupera após kill. Comparar com os números do harness sem GUI.
   - Gate da tarefa: medições reais na janela registradas; divergência vs. harness explicada.
+  - **Entregue:** autobench ligado por `PLOTFAST_AUTOBENCH` (`src/bench.ts` + `App.tsx`); comandos Rust `bench_requested`, `bench_prepare`, `simulate_crash_and_report` (lança o `crash_harness` real e reabre), `save_bench`; ponte `projectHost.ts` atualizada. Resultado em `bench/webview2.json` (artefato, gitignored).
+  - **Medido (WebView2 Edge/Chromium 159, Windows):** open→árvore mediana **225,2 ms** (≈ headless 223 ms — ponte não adiciona custo); commit incremental mediana **6,03 ms**; ciclo kill→reabrir: `integrity_check == ok`, reopen 258 ms, relatório coerente (74 history, última confirmada presente, não confirmada descartada).
+  - **Divergência explicada:** commit 6,03 ms (ponte) vs. 0,16 ms (headless) **não é custo da ponte** — o comando `apply_change` reabre a conexão a cada chamada (cache frio), enquanto o `save_bench` mantém uma conexão quente pelas 200 alterações. Fase 1: manter a conexão do projeto aberta no núcleo (dedução minha).
+  - **Bug corrigido:** React StrictMode montava o autobench 2× → colisão de ids (`UNIQUE`); resolvido com guarda síncrona + base de id única por execução.
+  - **Verificado (rodei):** janela real gerou `webview2.json` sem erro; `cargo test` 14/14; clippy `--all-targets` limpo; `cargo fmt --check` exit 0; `cargo deny … check` exit 0; `pnpm run build` exit 0. macOS/Linux = CI (Tarefa 9).
 
 - [ ] 9. Rodar a verificação e registrar o relatório. — `cargo fmt --check` + `cargo clippy --locked` + `cargo test`, `cargo deny check`, `pnpm exec tsc --noEmit` / `pnpm exec vite build`; relatório em `docs/spikes/F0-4-sqlite-200mb.md` com medições reais (tamanho, abertura, commit incremental, resultado de ≥N quedas com `integrity_check`, tamanho de bloco, decisão de compressão, plataformas, horas); alimentar o ADR do formato de projeto (a conferir); registrar no devlog.
 

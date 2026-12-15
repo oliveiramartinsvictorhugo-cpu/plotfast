@@ -1,11 +1,19 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PlotFastHost } from "./projectHost.ts";
+import { maybeAutoBench } from "./bench.ts";
 
-// Scaffold da Tarefa 2: a UI apenas confirma a ponte com o núcleo Rust
-// (`ping`). Abrir o projeto, montar a árvore, salvar incremental e medir a
-// recuperação entram nas Tarefas 4–8.
+// A UI confirma a ponte (`ping`) e, quando PLOTFAST_AUTOBENCH está ligado,
+// dispara o benchmark no WebView2 ao abrir a janela (Tarefa 8).
 export default function App() {
   const [status, setStatus] = useState<string>("—");
+  const [benchLog, setBenchLog] = useState<string>("");
+
+  useEffect(() => {
+    // Autobench automático na abertura (Tarefa 8), se pedido pelo backend.
+    maybeAutoBench((msg) => setBenchLog(msg)).catch((e) =>
+      setBenchLog(`autobench falhou: ${String(e)}`),
+    );
+  }, []);
 
   async function testBridge() {
     setStatus("…");
@@ -26,10 +34,12 @@ export default function App() {
         Testar ponte (ping)
       </button>
       <p className="status">{status}</p>
+      {benchLog && <p className="status">{benchLog}</p>}
 
       <p className="note">
-        Scaffold (Tarefa 2). Abertura rápida, salvamento incremental e
-        recuperação após fechamento à força entram nas Tarefas 3–8.
+        Abertura rápida, salvamento incremental e recuperação após fechamento à
+        força são medidos pela ponte `PlotFastHost`. O autobench no WebView2
+        (Tarefa 8) roda ao abrir quando PLOTFAST_AUTOBENCH está ligado.
       </p>
     </main>
   );
