@@ -7,19 +7,36 @@ A versão das dependências é fixa (Seção 4) e só muda por PR com ADR. A
 configuração exata (obtenção de Ceres/Eigen, flags de compilação) sai do spike
 F0-3 e do ADR do motor nativo.
 
-## Estado (Spike F0-3, Tarefas 1–2)
+## Estado (Spike F0-3, Tarefas 1–3)
 
-Interface C, núcleo extraído e **build CMake com Ceres 2.1.0 + Eigen 3.4.0**.
+Interface C, build CMake com Ceres 2.1.0 + Eigen 3.4.0, e **sidecar que emite
+1.000.000 de pontos em frame binário** no stdout.
 
 ```
 native/
   CMakeLists.txt              # build (Ceres 2.1.0 / Eigen 3.4.0, sem fast-math)
   include/plotfast_native.h   # interface C (extern "C"), ABI estável
+  include/plotfast_frame.h    # layout do frame binário do sidecar (stdout)
   src/plotfast_native.cpp     # gerador determinístico + stub de pf_fit
-  src/sidecar_main.cpp        # esqueleto do executável sidecar (I/O na Tarefa 3)
+  src/sidecar_main.cpp        # sidecar: frame binário + progresso + saída limpa
   tests/test_generator.cpp    # testes do caminho de dados (CTest: generator)
   tests/test_versions.cpp     # assert das versões fixas (CTest: versions)
+  tests/test_frame.cpp        # valida o frame do sidecar (CTest: frame)
 ```
+
+### Protocolo do sidecar (Tarefa 3)
+
+`plotfast_sidecar [n_points=1000000] [seed=0]`
+
+- **stdout** (binário): frame de `plotfast_frame.h` — cabeçalho de 32 B
+  (`PFS1` + versão + `n_points` + `byte_count` + checksum FNV-1a, LE) seguido de
+  `double[n_points]`. Para 1M: exatamente `32 + 8*1e6 = 8.000.032` bytes.
+- **stderr** (controle, canal separado): `version ...`, `progress <feitos> <total>`,
+  `done <n> <checksum>` ou `error <msg>`.
+- No Windows o stdout entra em modo binário (`_setmode`) para não corromper
+  bytes com CRLF. Pipe fechado pelo host (cancelamento) → sai com código 4, sem
+  travar. O Rust/Tauri lê o frame e repassa o payload cru ao webview (Tarefa 5),
+  sem JSON (Seção 4).
 
 ### Build
 
@@ -50,9 +67,11 @@ só o **WASM compilado** do kernel (base64) e a camada JS que o chama; o
 **contrato** do ABI (`_pf_fit`) e os parâmetros do solver, não o código.
 Compilar sempre **sem `-ffast-math`** (binary64).
 
-### Verificação local (Tarefas 1–2)
+### Verificação local (Tarefas 1–3)
 
 - Tarefa 1: compilado/testado com MSVC `/std:c++17 /W4` (sem avisos nossos).
 - Tarefa 2 (verifiquei): configure + build Ninja/MSVC contra Ceres 2.1.0 +
-  Eigen 3.4.0; `ctest` → **2/2 passaram** (`generator`, `versions`). Sidecar
-  gerou 1.000.000 de pontos. Só Windows nesta sessão; macOS/Linux ficam para a CI.
+  Eigen 3.4.0; `ctest` → 2/2 (`generator`, `versions`).
+- Tarefa 3 (verifiquei): `ctest` → **3/3** (+`frame`). Smoke 1M: stdout =
+  8.000.032 bytes, cabeçalho e checksum conferidos; pipe fechado cedo → saída
+  limpa (exit 4). Só Windows nesta sessão; macOS/Linux ficam para a CI.

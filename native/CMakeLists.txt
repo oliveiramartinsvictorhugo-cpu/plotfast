@@ -150,3 +150,9 @@ add_test(NAME generator COMMAND test_generator)
 add_executable(test_versions tests/test_versions.cpp)
 target_link_libraries(test_versions PRIVATE plotfast_native Ceres::ceres Eigen3::Eigen)
 add_test(NAME versions COMMAND test_versions)
+
+# Executa o sidecar e valida o frame binário (cabeçalho + payload + checksum).
+# Recebe o caminho do executável sidecar como argumento.
+add_executable(test_frame tests/test_frame.cpp)
+target_link_libraries(test_frame PRIVATE plotfast_native)
+add_test(NAME frame COMMAND test_frame "$<TARGET_FILE:plotfast_sidecar>")
