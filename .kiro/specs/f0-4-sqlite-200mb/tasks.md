@@ -59,7 +59,7 @@
   - **Bug corrigido:** React StrictMode montava o autobench 2× → colisão de ids (`UNIQUE`); resolvido com guarda síncrona + base de id única por execução.
   - **Verificado (rodei):** janela real gerou `webview2.json` sem erro; `cargo test` 14/14; clippy `--all-targets` limpo; `cargo fmt --check` exit 0; `cargo deny … check` exit 0; `pnpm run build` exit 0. macOS/Linux = CI (Tarefa 9).
 
-- [ ] 9. Rodar a verificação e registrar o relatório. — `cargo fmt --check` + `cargo clippy --locked` + `cargo test`, `cargo deny check`, `pnpm exec tsc --noEmit` / `pnpm exec vite build`; relatório em `docs/spikes/F0-4-sqlite-200mb.md` com medições reais (tamanho, abertura, commit incremental, resultado de ≥N quedas com `integrity_check`, tamanho de bloco, decisão de compressão, plataformas, horas); alimentar o ADR do formato de projeto (a conferir); registrar no devlog.
+- [x] 9. Verificações finais executadas no Windows; relatório e ADR-0005 registrados. O aceite do formato permanece condicionado à validação em macOS/WKWebView e Linux/WebKitGTK.
 
 ## Critérios de saída (gate)
 - [x] `.plotfast` SQLite de ~200 MB gerado de forma reprodutível, com `application_id`/`user_version` e arrays em BLOBs por bloco. — 200,1 MB; SHA-256 reprodutível (Tarefa 3).
@@ -68,5 +68,5 @@
 - [x] Recuperação após kill: ≥N quedas em pontos variados, todas com `integrity_check == ok`, sem transação pela metade, dados brutos inalterados, `history` coerente, aviso de recuperação. — 45 quedas, 0 falhas; Tarefa 6.
 - [x] Desfazer/refazer continuam do ponto esperado após reabrir. — `history` coerente pós-queda (persistência); aplicar inverso = Fase 1.
 - [x] Tamanho de bloco e compressão decididos com números reais. — 256 KiB, sem compressão (Tarefa 7).
-- [ ] Relatório em `docs/spikes/F0-4-sqlite-200mb.md`; veredito (confirma/reprova SQLite+WAL) alimentando o ADR do formato de projeto. — Tarefa 9.
+- [x] Relatório registrado em `docs/spikes/F0-4-sqlite-200mb.md`; ADR-0005 define o veredito condicionado para SQLite/WAL. — Tarefa 9.
 - [ ] macOS/Linux: medir em CI quando houver runner (registrar se não coberto nesta sessão). — Tarefas 8/9.

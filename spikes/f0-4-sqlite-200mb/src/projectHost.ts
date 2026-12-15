@@ -123,6 +123,7 @@ export const PlotFastHost = {
 
 export interface CrashCycleResult {
   report: RecoveryReport;
+  rawDataIntact: boolean;
   harnessExitCode: number | null;
   reopenMs: number;
 }

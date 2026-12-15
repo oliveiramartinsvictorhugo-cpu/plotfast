@@ -126,6 +126,7 @@ fn bench_prepare() -> Result<String, String> {
 #[serde(rename_all = "camelCase")]
 pub struct CrashCycleResult {
     pub report: recovery::RecoveryReport,
+    pub raw_data_intact: bool,
     pub harness_exit_code: Option<i32>,
     pub reopen_ms: f64,
 }
@@ -157,6 +158,10 @@ fn simulate_crash_and_report(
         .map(|d| d.as_micros() as u64 % 1_000_000_000)
         .unwrap_or(0)
         + 100_000_000;
+    let fingerprint_before = {
+        let conn = tree::open_validated(&path).map_err(|e| e.to_string())?;
+        recovery::raw_data_fingerprint(&conn).map_err(|e| e.to_string())?
+    };
     let status = std::process::Command::new(&exe)
         .args([
             path.as_str(),
@@ -170,9 +175,14 @@ fn simulate_crash_and_report(
     let t0 = Instant::now();
     let report = recovery::reopen_and_report(&path).map_err(|e| e.to_string())?;
     let reopen_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let fingerprint_after = {
+        let conn = tree::open_validated(&path).map_err(|e| e.to_string())?;
+        recovery::raw_data_fingerprint(&conn).map_err(|e| e.to_string())?
+    };
 
     Ok(CrashCycleResult {
         report,
+        raw_data_intact: fingerprint_before == fingerprint_after,
         harness_exit_code: status.code(),
         reopen_ms,
     })

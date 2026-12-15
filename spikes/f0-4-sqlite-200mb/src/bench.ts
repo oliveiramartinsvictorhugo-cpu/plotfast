@@ -90,7 +90,7 @@ export async function runBench(mark: (s: string) => Promise<unknown>): Promise<B
     commitMedianMs: Math.round(median(commitTimes) * 1000) / 1000,
     commitMinMs: Math.round(Math.min(...commitTimes) * 1000) / 1000,
     crashIntegrityOk: crash.report.integrityOk,
-    crashRawDataIntact: crash.report.integrityOk, // integridade ok após queda
+    crashRawDataIntact: crash.rawDataIntact,
     crashReopenMs: Math.round(crash.reopenMs * 100) / 100,
     crashReportMessage: crash.report.message,
     timestamp: new Date().toISOString(),

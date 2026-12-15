@@ -6,6 +6,10 @@ Cada ADR registra uma decisão técnica ou de produto permanente (incluindo a ma
 ## Formato padrão (Seção 20)
 Nome do arquivo: `NNNN-titulo-curto.md` (ex.: `0001-pilha-tauri-vs-electron.md`, `0002-motor-grafico-proprio.md`).
 
+## ADRs registrados
+- [0004 — Permitir MPL-2.0 em dependências transitivas](./0004-licenca-mpl-2-dependencias.md)
+- [0005 — Formato do projeto `.plotfast` baseado em SQLite](./0005-formato-projeto-sqlite.md) (condicionado à validação em macOS/Linux)
+
 ```markdown
 # NNNN. Título curto
 
