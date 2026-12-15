@@ -41,6 +41,40 @@ button {
   margin: 0.75rem 0 0;
 }
 
+.spinner {
+  display: inline-block;
+  color: #2563eb;
+  font-size: 1rem;
+  will-change: transform;
+}
+
+.bar {
+  margin-top: 1rem;
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(128, 128, 128, 0.25);
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  background: #2563eb;
+  transition: width 0.1s linear;
+}
+
+.result {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  word-break: break-all;
+}
+
+.metric {
+  margin: 0.75rem 0 0;
+  font-size: 0.85rem;
+  opacity: 0.85;
+}
+
 .todo {
   margin-top: 2rem;
   font-size: 0.9rem;
