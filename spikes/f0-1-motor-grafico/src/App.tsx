@@ -4,6 +4,8 @@ import { CanvasPlot } from "./dense/CanvasPlot";
 import { DRX_MAX_COUNTS, makeDrxFigureSpec } from "./scene/drxSample";
 import { SceneModel } from "./scene/sceneModel";
 import { SceneSvg } from "./scene/SceneSvg";
+import type { ArimoFontSet } from "./text/fontMetrics";
+import { loadArimo } from "./text/loadArimo";
 
 /**
  * Spike 1 (F0-1) — tarefa 2.
@@ -15,6 +17,7 @@ import { SceneSvg } from "./scene/SceneSvg";
  */
 function App() {
   const [tauriVersion, setTauriVersion] = useState<string | null>(null);
+  const [fonts, setFonts] = useState<ArimoFontSet | null>(null);
 
   const scene = useMemo(() => new SceneModel(makeDrxFigureSpec()), []);
 
@@ -22,6 +25,9 @@ function App() {
     getVersion()
       .then(setTauriVersion)
       .catch(() => setTauriVersion(null));
+    loadArimo()
+      .then(setFonts)
+      .catch((e: unknown) => console.error("Falha ao carregar Arimo:", e));
   }, []);
 
   return (
@@ -43,8 +49,15 @@ function App() {
           background: "#fff",
         }}
       >
-        <SceneSvg scene={scene} />
+        <SceneSvg scene={scene} fonts={fonts} />
       </div>
+      <p style={{ fontSize: 12, color: "#555" }}>
+        Texto científico (tarefa 4): rótulos e anotações usam{" "}
+        <code>&lt;sub&gt;</code>, <code>&lt;sup&gt;</code>, <code>&lt;i&gt;</code> e{" "}
+        <code>&lt;b&gt;</code> via <code>&lt;tspan&gt;</code>, com largura medida
+        no arquivo da fonte <strong>Arimo</strong> embutida.
+        {fonts ? "" : " (carregando fonte…)"}
+      </p>
 
       <h2 style={{ fontSize: "1rem", marginTop: "1.5rem" }}>
         Canvas 2D denso + decimação (tarefa 3)

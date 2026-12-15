@@ -100,7 +100,8 @@ export function makeDrxFigureSpec(): FigureSpec {
     heightMm: 110,
     margins: { top: 8, right: 8, bottom: 16, left: 20 },
     x: {
-      label: "2θ (°)",
+      // Marcação científica: 2θ com unidade; demonstra <i> e texto normal.
+      label: "<i>2θ</i> (°)",
       domain: [20, 65],
     },
     y: {

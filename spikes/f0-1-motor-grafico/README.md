@@ -67,18 +67,37 @@ Caminho sem WebGL para muitos pontos (tarefa 3 / spike 1b):
 - `CanvasPlot.tsx` — Canvas 2D hi-DPI com zoom (roda), arrasto (pan), duplo
   clique (reinicia) e HUD de fps / quadro p95 / tempo de decimação.
 
+## Texto científico com Arimo (`src/text/`)
+
+Rótulos e anotações com `<sub>`, `<sup>`, `<i>` e `<b>` (tarefa 4):
+
+- `markup.ts` — parser (sem DOM/`innerHTML`) da marcação em trechos estilizados.
+- `fontMetrics.ts` — módulo PURO: parseia as 4 faces do Arimo (via opentype.js)
+  e mede larguras **no arquivo da fonte** (`getAdvanceWidth`), não no navegador;
+  posiciona sub/sobrescrito com `dy` + tamanho menor; monta o `@font-face`
+  base64 para embutir a fonte no SVG.
+- `loadArimo.ts` — carrega as 4 faces via `fetch` das URLs do Vite (webview).
+- `ScientificText.tsx` — emite `<text>` com um `<tspan>` por trecho, com `x`
+  absoluto vindo das larguras medidas (determinístico) e `dy` por baseline.
+
+A fonte **Arimo** vem de `@fontsource/arimo` (Apache-2.0, família Croscore,
+métrica compatível com Arial; redistribuível). `unitsPerEm = 2048`.
+
+Por que `dy` e não `baseline-shift`: o resvg/usvg e navegadores antigos nem
+sempre honram `baseline-shift`, mas honram `dy` (Seção 26).
+
 ### Verificação (sem abrir o WebView)
 
 Os scripts em `scripts/` rodam via `esbuild` + Node (o `esbuild.exe` local fica
 em `node_modules/.pnpm/@esbuild+win32-x64@*/node_modules/@esbuild/win32-x64/`):
 
-- `scripts/check-scene.ts` — asserções numéricas da escala por partes, da
-  prefixação de `id`s e do máximo cortado.
-- `scripts/render-svg.tsx` — renderiza a cena para SVG (headless, via
-  `react-dom/server.browser`), confere os `id`s prefixados e grava
-  `out/drx-scene.svg` para inspeção.
-- `scripts/check-decimate.ts` — correção da decimação (preserva extremos,
-  recorte por janela) e desempenho (lote de 200 mil e 1 milhão de pontos).
+- `scripts/check-scene.ts` — escala por partes, prefixação de `id`s, máximo cortado.
+- `scripts/check-decimate.ts` — correção da decimação e desempenho (200 mil e 1 milhão).
+- `scripts/check-font.ts` — opentype.js parseia o WOFF do Arimo e mede larguras.
+- `scripts/check-text.ts` — parser de marcação, layout com larguras da fonte e
+  render SVG (tspans, `@font-face`, `dy`).
+- `scripts/render-svg.tsx` — renderiza a cena inteira (com Arimo embutida e texto
+  científico) para `out/drx-scene.svg`, para inspeção e para a tarefa 5 (resvg).
 
 > Os tempos de `check-decimate.ts` vêm do Node/V8 nesta máquina; NÃO valem para
 > os webviews reais do Tauri. A medição no WebView2 é da tarefa 6.
@@ -86,6 +105,7 @@ em `node_modules/.pnpm/@esbuild+win32-x64@*/node_modules/@esbuild/win32-x64/`):
 ## Estado das tarefas
 
 Ver `.kiro/specs/f0-1-motor-grafico/tasks.md`. Cobertas: **tarefa 1**
-(inicialização), **tarefa 2** (`SceneModel` + quebra de eixo + `id`s prefixados)
-e **tarefa 3** (decimação min/max + Canvas 2D + interação). As tarefas seguintes
-preenchem o texto científico (`Arimo`) e a exportação SVG/PDF/PNG via `resvg`.
+(inicialização), **tarefa 2** (`SceneModel` + quebra de eixo + `id`s prefixados),
+**tarefa 3** (decimação min/max + Canvas 2D + interação) e **tarefa 4** (texto
+científico com Arimo embutida). A tarefa seguinte é a exportação SVG/PDF/PNG via
+`resvg`.

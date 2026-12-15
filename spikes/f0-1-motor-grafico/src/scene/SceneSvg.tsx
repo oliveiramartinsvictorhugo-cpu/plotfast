@@ -1,15 +1,27 @@
 import type { JSX } from "react";
+import type { ArimoFontSet } from "../text/fontMetrics";
+import { ScientificText } from "../text/ScientificText";
 import type { BreakBoundary } from "./piecewiseScale";
 import type { SceneModel } from "./sceneModel";
 
 /**
- * Saída SVG do `SceneModel` (tarefa 2).
+ * Saída SVG do `SceneModel` (tarefas 2 e 4).
  *
  * Desenha moldura, eixos, marcas, as séries recortadas por trecho e as marcas
  * inclinadas da quebra de eixo nas duas molduras, com o rótulo do máximo
  * cortado. Todo `id` interno do SVG é prefixado via `scene.svgId(...)`.
+ *
+ * Quando `fonts` (Arimo carregada) é fornecida, os rótulos de eixo e a
+ * anotação de exemplo usam texto científico (`<sub>`/`<sup>`/`<i>`/`<b>`) com
+ * largura medida no arquivo da fonte e a fonte embutida no SVG.
  */
-export function SceneSvg({ scene }: { scene: SceneModel }): JSX.Element {
+export function SceneSvg({
+  scene,
+  fonts,
+}: {
+  scene: SceneModel;
+  fonts?: ArimoFontSet | null;
+}): JSX.Element {
   const { plot } = scene;
   const plotRight = plot.x + plot.width;
   const plotBottom = plot.y + plot.height;
@@ -19,11 +31,15 @@ export function SceneSvg({ scene }: { scene: SceneModel }): JSX.Element {
       width={scene.widthPx}
       height={scene.heightPx}
       viewBox={`0 0 ${scene.widthPx} ${scene.heightPx}`}
-      style={{ background: "#ffffff", fontFamily: "sans-serif" }}
+      style={{ background: "#ffffff", fontFamily: fonts ? "Arimo, sans-serif" : "sans-serif" }}
       role="img"
       aria-label={`Figura ${scene.spec.id}`}
     >
       <defs>
+        {/* Fonte Arimo embutida (base64) para o texto sair igual na tela e na
+            rasterização via resvg (tarefa 5). */}
+        {fonts && <style>{fonts.fontFaceCss}</style>}
+
         {/* Um retângulo de recorte por trecho do eixo y, com id prefixado. */}
         {scene.ySegments.map((seg, i) => {
           const [pyA, pyB] = seg.pixelRange;
@@ -120,26 +136,59 @@ export function SceneSvg({ scene }: { scene: SceneModel }): JSX.Element {
         />
       ))}
 
-      {/* Rótulos dos eixos */}
-      <text
-        x={plot.x + plot.width / 2}
-        y={scene.heightPx - 3}
-        textAnchor="middle"
-        fontSize={10}
-        fill="#1a1a1a"
-      >
-        {scene.spec.x.label}
-      </text>
-      <text
-        x={10}
-        y={plot.y + plot.height / 2}
-        textAnchor="middle"
-        fontSize={10}
-        fill="#1a1a1a"
-        transform={`rotate(-90 10 ${plot.y + plot.height / 2})`}
-      >
-        {scene.spec.y.label}
-      </text>
+      {/* Rótulos dos eixos (texto científico quando a fonte está carregada) */}
+      {fonts ? (
+        <>
+          <ScientificText
+            markup={scene.spec.x.label}
+            fonts={fonts}
+            x={plot.x + plot.width / 2}
+            y={scene.heightPx - 3}
+            fontSizePx={10}
+            anchor="middle"
+          />
+          <ScientificText
+            markup={scene.spec.y.label}
+            fonts={fonts}
+            x={10}
+            y={plot.y + plot.height / 2}
+            fontSizePx={10}
+            anchor="middle"
+            rotateDeg={-90}
+          />
+          {/* Anotação de exemplo com sub, sup, itálico e negrito. */}
+          <ScientificText
+            markup="<b>CuKα</b>: Fe<sub>2</sub>O<sub>3</sub>, 2θ<sup>2</sup>, cm<sup>-1</sup>"
+            fonts={fonts}
+            x={plot.x + plot.width - 4}
+            y={plot.y + 12}
+            fontSizePx={10}
+            anchor="end"
+          />
+        </>
+      ) : (
+        <>
+          <text
+            x={plot.x + plot.width / 2}
+            y={scene.heightPx - 3}
+            textAnchor="middle"
+            fontSize={10}
+            fill="#1a1a1a"
+          >
+            {scene.spec.x.label.replace(/<[^>]+>/g, "")}
+          </text>
+          <text
+            x={10}
+            y={plot.y + plot.height / 2}
+            textAnchor="middle"
+            fontSize={10}
+            fill="#1a1a1a"
+            transform={`rotate(-90 10 ${plot.y + plot.height / 2})`}
+          >
+            {scene.spec.y.label.replace(/<[^>]+>/g, "")}
+          </text>
+        </>
+      )}
     </svg>
   );
 }
