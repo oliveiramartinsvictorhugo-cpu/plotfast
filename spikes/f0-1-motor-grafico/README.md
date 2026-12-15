@@ -99,13 +99,48 @@ em `node_modules/.pnpm/@esbuild+win32-x64@*/node_modules/@esbuild/win32-x64/`):
 - `scripts/render-svg.tsx` — renderiza a cena inteira (com Arimo embutida e texto
   científico) para `out/drx-scene.svg`, para inspeção e para a tarefa 5 (resvg).
 
+Rasterização (backend Rust):
+
+```bash
+cargo test                              # dentro de src-tauri/ (pipeline resvg + Arimo)
+cargo run --example rasterize -- ../out/drx-scene.svg ../out/drx-scene.png 1
+```
+
 > Os tempos de `check-decimate.ts` vêm do Node/V8 nesta máquina; NÃO valem para
 > os webviews reais do Tauri. A medição no WebView2 é da tarefa 6.
 
+## Exportação SVG / PNG / PDF (`src/export/` + `src-tauri/`)
+
+A MESMA cena da tela gera o SVG exportável (Seção 26: "uma geometria, duas
+saídas"), e o backend Rust rasteriza em PNG com `resvg`:
+
+- `src/export/exportScene.ts` — serializa a cena para SVG standalone (com
+  `xmlns`), helpers de download e base64.
+- `src/export/ExportPanel.tsx` — botões SVG / PNG 1× / PNG 2× / PDF e prévia do
+  PNG; o PNG chama o comando Tauri `export_png`.
+- `src-tauri/src/lib.rs` — comando `export_png(svg, scale)`: carrega a Arimo
+  (TTF) na `fontdb` do usvg (que NÃO lê `@font-face` com data URI — resolve por
+  `font-family`), parseia com `usvg::Tree::from_str`, renderiza com
+  `resvg::render` em um `tiny_skia::Pixmap` e devolve o PNG em base64.
+- `src-tauri/examples/rasterize.rs` — rasteriza um SVG de arquivo em PNG com a
+  mesma pipeline (para testar `out/drx-scene.svg` fora do webview).
+
+### Fontes para o resvg
+
+`scripts/woff-to-ttf.ts` converte os WOFF do `@fontsource/arimo` em **TTF**
+(desempacotando o contêiner WOFF via `zlib.inflate`, preservando as tabelas
+originais) para `src-tauri/fonts/`. São embutidas no binário 8 faces: latino
+(normal/bold/italic/boldItalic) + grego (idem), para o resvg resolver `α`, `θ`
+etc. por fallback. A fonte **Arimo** é SIL OFL.
+
+### PDF
+
+Geração de PDF nativa (com fonte embutida) fica para a Fase 1; no spike o botão
+"PDF" baixa o SVG-fonte como placeholder.
+
 ## Estado das tarefas
 
-Ver `.kiro/specs/f0-1-motor-grafico/tasks.md`. Cobertas: **tarefa 1**
-(inicialização), **tarefa 2** (`SceneModel` + quebra de eixo + `id`s prefixados),
-**tarefa 3** (decimação min/max + Canvas 2D + interação) e **tarefa 4** (texto
-científico com Arimo embutida). A tarefa seguinte é a exportação SVG/PDF/PNG via
-`resvg`.
+Ver `.kiro/specs/f0-1-motor-grafico/tasks.md`. Cobertas: **tarefas 1 a 5**
+(inicialização; `SceneModel` + quebra de eixo + `id`s prefixados; decimação
+min/max + Canvas 2D; texto científico com Arimo; exportação SVG/PNG via resvg).
+Faltam a medição real nos webviews (**tarefa 6**) e a revisão/ADR (**tarefa 7**).

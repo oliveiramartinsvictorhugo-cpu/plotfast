@@ -1,6 +1,7 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { useEffect, useMemo, useState } from "react";
 import { CanvasPlot } from "./dense/CanvasPlot";
+import { ExportPanel } from "./export/ExportPanel";
 import { DRX_MAX_COUNTS, makeDrxFigureSpec } from "./scene/drxSample";
 import { SceneModel } from "./scene/sceneModel";
 import { SceneSvg } from "./scene/SceneSvg";
@@ -58,6 +59,11 @@ function App() {
         no arquivo da fonte <strong>Arimo</strong> embutida.
         {fonts ? "" : " (carregando fonte…)"}
       </p>
+
+      <h2 style={{ fontSize: "1rem", marginTop: "1.5rem" }}>
+        Exportação SVG / PNG / PDF (tarefa 5)
+      </h2>
+      <ExportPanel scene={scene} fonts={fonts} />
 
       <h2 style={{ fontSize: "1rem", marginTop: "1.5rem" }}>
         Canvas 2D denso + decimação (tarefa 3)
