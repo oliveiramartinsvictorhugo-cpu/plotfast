@@ -9,8 +9,9 @@ all-features = true
 [licenses]
 # No esquema atual do cargo-deny, tudo é negado a menos que explicitamente
 # permitido aqui. Lista inicial da Seção 19: permissivas conhecidas.
-# MPL-2.0 e LGPL são revisadas caso a caso (fora da lista até haver ADR);
-# GPL/AGPL e licenças não comerciais ficam NEGADAS por omissão.
+# MPL-2.0 permitida para dependências transitivas NÃO modificadas (Tauri/webview
+# e Eigen 3.4.0) por ADR-0004; LGPL segue revisada caso a caso (fora da lista até
+# haver ADR); GPL/AGPL e licenças não comerciais ficam NEGADAS por omissão.
 confidence-threshold = 0.9
 allow = [
   "Apache-2.0",
@@ -24,6 +25,7 @@ allow = [
   "Unicode-3.0",
   "Unicode-DFS-2016",
   "CC0-1.0",
+  "MPL-2.0",  # copyleft fraco por arquivo; deps transitivas não modificadas (ADR-0004)
 ]
 # Avisa se uma licença permitida acima não for usada por nenhuma dependência,
 # para a lista não acumular entradas mortas.

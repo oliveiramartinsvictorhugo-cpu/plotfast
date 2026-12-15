@@ -1,0 +1,12 @@
+# Dependências e builds do spike isolado
+node_modules/
+dist/
+target/
+*.tsbuildinfo
+.vite/
+# Projeto .plotfast de ~200 MB gerado sinteticamente (artefato, não versionar).
+# Arquivos auxiliares do WAL enquanto o banco está aberto.
+*.plotfast
+*.plotfast-wal
+*.plotfast-shm
+bench/

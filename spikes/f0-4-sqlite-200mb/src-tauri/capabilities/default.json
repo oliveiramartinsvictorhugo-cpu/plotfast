@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Capacidades mínimas do Spike F0-4: só o núcleo (comandos do projeto). Sem rede; o acesso ao arquivo .plotfast é feito pelo núcleo Rust via caminho passado nos comandos.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

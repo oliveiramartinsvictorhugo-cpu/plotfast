@@ -1,0 +1,35 @@
+[package]
+name = "plotfast-spike-f0-4"
+version = "0.0.0"
+description = "Spike 4 (F0-4): casca Tauri 2 isolada para o projeto .plotfast (SQLite) de 200 MB."
+authors = ["PlotFast"]
+edition = "2021"
+rust-version = "1.77.2"
+license = "Apache-2.0"
+publish = false
+default-run = "plotfast-spike-f0-4"
+
+[lib]
+name = "plotfast_spike_f0_4_lib"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Driver SQLite escolhido no Spike 4 (ver docs/spikes/F0-4-sqlite-200mb.md e
+# THIRD_PARTY.md). `bundled` compila a amalgamação oficial do SQLite (C),
+# garantindo o comportamento documentado de WAL e integrity_check.
+# `blob` habilita a I/O incremental de BLOB (blob_open/read_at/write_at),
+# usada na leitura sob demanda dos arrays em blocos (design.md §3/§5).
+# `wal` expõe wal_checkpoint_v2 (política de checkpoint da Tarefa 5).
+rusqlite = { version = "0.44", features = ["bundled", "blob", "wal"] }
+# SHA-256 do arquivo gerado para o gate de reprodutibilidade (Tarefa 3) e, no
+# futuro, hash de raw_file. MIT OR Apache-2.0; já estava no grafo via Tauri.
+sha2 = "0.11"
+# Compressão por bloco avaliada na Tarefa 7 (razão vs. tempo de abertura/salvamento).
+# BSD-3-Clause (na allow-list do deny.toml). Usada só no benchmark blob_bench.
+zstd = "0.14"
