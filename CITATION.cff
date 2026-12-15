@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: If you use this software, please cite it using the metadata from this file.
+type: software
+title: PlotFast Desktop
+abstract: >-
+  Desktop application for plotting and analysing research data
+  (IR, TGA-DTA, XRD, magnetism, NMR, EPR and luminescence),
+  with reproducible analysis steps and instrument-file readers.
+# RASCUNHO: substituir os campos do autor e informar ORCID antes da abertura
+# pública. Os placeholders abaixo não devem ir para uma release.
+authors:
+  - family-names: "<sobrenome>"
+    given-names: "<nome>"
+    affiliation: "<instituição>"
+    orcid: "https://orcid.org/<0000-0000-0000-0000>"
+license: Apache-2.0
+repository-code: "https://github.com/<org>/plotfast"
+url: "https://<org>.github.io/plotfast/"
+keywords:
+  - research software
+  - data analysis
+  - plotting

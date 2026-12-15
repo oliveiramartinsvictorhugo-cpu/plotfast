@@ -1,0 +1,46 @@
+# Job `ui` da Seção 19: níveis 5, 7 (telas) e 9 (axe, teclado e contraste), em
+# Chromium contra o Host simulado. Roda em Linux.
+#
+# ESTADO (pré-Q0): esqueleto. Os passos de teste ficam desligados (`if: false`)
+# até os pacotes de interface existirem.
+#
+# Segurança (Seção 20): permissões mínimas; Actions por SHA (placeholders).
+
+name: ui
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ui:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Marcador de esqueleto (pré-Q0)
+        run: echo "ui — esqueleto. Habilite quando os pacotes de interface existirem."
+
+      # - name: Setup pnpm
+      #   uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+      # - name: Setup Node
+      #   uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      #   with:
+      #     node-version: 22
+      #     cache: pnpm
+
+      - name: Testes de interface e acessibilidade
+        if: false # habilitar no Q0
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run test:ui
+          pnpm run test:a11y

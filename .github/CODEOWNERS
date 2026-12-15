@@ -1,0 +1,20 @@
+# Donos do código do PlotFast (Seção 20 do plano).
+# Vale o ÚLTIMO padrão que casar. Todos os donos de um padrão ficam na mesma
+# linha. Com um só mantenedor, o dono é uma pessoa ou um time de uma pessoa.
+# Cada dono precisa de permissão de escrita no repositório.
+# Substitua <org> pelo nome real da organização antes de abrir o repositório.
+
+/.github/    @<org>/maintainers
+/golden/     @<org>/maintainers
+/claims/     @<org>/maintainers
+/deny.toml   @<org>/maintainers
+/native/     @<org>/maintainers
+
+# Arquivos de instrução de agente (mudá-los muda o comportamento de Kiro/Codex).
+/AGENTS.md   @<org>/maintainers
+/.kiro/      @<org>/maintainers
+
+# Com revisores de domínio (decisão 10 da Seção 22), um padrão mais específico,
+# escrito DEPOIS dos de cima, acrescenta quem revisa. Como vale o último, repita
+# os donos gerais:
+# /golden/nmr/   @<org>/maintainers @<org>/nmr-reviewers

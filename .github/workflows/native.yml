@@ -1,0 +1,46 @@
+# Job `native` da Seção 19: compila o sidecar C++ (Ceres e Eigen em versão fixa,
+# Seção 4) e roda os casos dourados nos três motores. Matriz de três sistemas.
+#
+# ESTADO (pré-Q0): esqueleto. A árvore `native/` ainda não tem o CMakeLists nem
+# as dependências; os passos de build/test ficam desligados (`if: false`) até o
+# ADR do motor nativo (spike F0-3) fixar a configuração.
+#
+# Segurança (Seção 20): permissões mínimas; Actions por SHA (placeholders).
+
+name: native
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022, macos-14]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Marcador de esqueleto (pré-Q0)
+        run: echo "native (${{ matrix.os }}) — esqueleto. Habilite após o ADR do motor nativo (F0-3)."
+
+      # Ceres/Eigen em versão fixa; método de obtenção (vcpkg, submódulo ou
+      # pacote do sistema) decide-se no spike F0-3 e entra por ADR.
+
+      - name: Configurar, compilar e testar (CMake/CTest)
+        if: false # habilitar quando native/ tiver CMakeLists.txt
+        run: |
+          cmake -S native -B native/build
+          cmake --build native/build
+          ctest --test-dir native/build
