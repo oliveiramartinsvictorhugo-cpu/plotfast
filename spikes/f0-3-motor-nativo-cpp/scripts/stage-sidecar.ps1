@@ -28,9 +28,19 @@ if (-not (Test-Path $src)) {
     throw "sidecar não encontrado em $src. Rode 'cmake --build native/build' primeiro."
 }
 
+$name = "plotfast-sidecar-$triple$ext"
+
+# 1. binaries/ — usado pelo bundle (tauri build) e exigido pela config.
 $dstDir = Join-Path $spikeRoot "src-tauri\binaries"
 New-Item -ItemType Directory -Force -Path $dstDir | Out-Null
-$dst = Join-Path $dstDir "plotfast-sidecar-$triple$ext"
-Copy-Item $src -Destination $dst -Force
+Copy-Item $src -Destination (Join-Path $dstDir $name) -Force
+Write-Output "sidecar staged: $(Join-Path $dstDir $name)"
 
-Write-Output "sidecar staged: $dst"
+# 2. target/debug/ — em `tauri dev` o plugin shell resolve o sidecar ao lado do
+#    executável de desenvolvimento (com o sufixo do triplo). Copia para lá se o
+#    diretório de debug existir.
+$debugDir = Join-Path $spikeRoot "src-tauri\target\debug"
+if (Test-Path $debugDir) {
+    Copy-Item $src -Destination (Join-Path $debugDir $name) -Force
+    Write-Output "sidecar staged (dev): $(Join-Path $debugDir $name)"
+}

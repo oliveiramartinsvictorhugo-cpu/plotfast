@@ -47,7 +47,12 @@ pub struct JobRegistry {
 /// Mensagens de status/progresso enviadas ao frontend por um canal JSON
 /// separado do canal binário (o binário carrega só o payload de pontos).
 #[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase", tag = "event", content = "data")]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "event",
+    content = "data"
+)]
 enum JobStatus {
     /// Cabeçalho validado; a UI já sabe quantos pontos virão.
     Started {
@@ -261,7 +266,11 @@ async fn start_job(
         .shell()
         .sidecar("plotfast-sidecar")
         .map_err(|e| format!("não achei o sidecar: {e}"))?
-        .args([n_points.to_string(), seed.to_string()]);
+        .args([n_points.to_string(), seed.to_string()])
+        // ESSENCIAL: sem isto o plugin shell lê o stdout POR LINHAS (quebra em
+        // '\n' e descarta o byte), o que corrompe e trunca o payload binário.
+        // `set_raw_out` entrega blocos crus de bytes. (plugin shell: raw_out.)
+        .set_raw_out(true);
 
     let (mut rx, child) = sidecar
         .spawn()
@@ -430,12 +439,47 @@ async fn cancel_job(registry: State<'_, JobRegistry>, job_id: String) -> Result<
     }
 }
 
+/// Modo de medição (Tarefa 7): o frontend pergunta se deve rodar o benchmark
+/// automático ao abrir a janela. Ligado por `PLOTFAST_AUTOBENCH`, sem depender
+/// de query/hash na URL. Espelha o padrão do Spike F0-1.
+#[tauri::command]
+fn bench_requested() -> bool {
+    std::env::var("PLOTFAST_AUTOBENCH").is_ok()
+}
+
+/// Grava o JSON do benchmark medido no WebView2 em `bench/<name>.json`, na raiz
+/// do spike. Usado pela Tarefa 7 para persistir as medições reais.
+#[tauri::command]
+fn save_bench(name: String, json: String) -> Result<String, String> {
+    // Sanitiza o nome (evita path traversal): só letras, dígitos, '-' e '_'.
+    let safe: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if safe.is_empty() {
+        return Err("nome de arquivo inválido".into());
+    }
+    // Raiz do spike = diretório-pai de `src-tauri` (CARGO_MANIFEST_DIR).
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let spike_root = manifest.parent().unwrap_or(manifest);
+    let dir = spike_root.join("bench");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("criar bench/: {e}"))?;
+    let path = dir.join(format!("{safe}.json"));
+    std::fs::write(&path, json).map_err(|e| format!("gravar {path:?}: {e}"))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .manage(JobRegistry::default())
-        .invoke_handler(tauri::generate_handler![start_job, cancel_job])
+        .invoke_handler(tauri::generate_handler![
+            start_job,
+            cancel_job,
+            bench_requested,
+            save_bench
+        ])
         .run(tauri::generate_context!())
         .expect("erro ao executar a aplicação Tauri");
 }

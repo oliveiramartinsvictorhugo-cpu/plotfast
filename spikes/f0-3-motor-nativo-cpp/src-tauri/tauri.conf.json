@@ -15,7 +15,8 @@
         "title": "PlotFast — Spike F0-3 (motor nativo C++)",
         "width": 900,
         "height": 640,
-        "resizable": true
+        "resizable": true,
+        "additionalBrowserArgs": "--disable-http-cache --disk-cache-size=1 --disable-application-cache"
       }
     ],
     "security": {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { startJob, cancelJob, JobCancelled } from "./jobClient";
+import { startJob, cancelJob, JobCancelled } from "./jobBridge";
+import { maybeAutoBench } from "./bench";
 
 // Tarefas 5-6: gera 1.000.000 de pontos no sidecar e recebe o ArrayBuffer no
 // webview (sem JSON), com progresso e CANCELAMENTO. Uma animação de referência
@@ -46,6 +47,26 @@ export default function App() {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
+  }, []);
+
+  // Benchmark automático (Tarefa 7): se PLOTFAST_AUTOBENCH estiver ligado, mede
+  // transferência de 1M, frames longos e latência de cancelamento, grava o JSON
+  // e mostra na tela. Não interfere no uso manual quando desligado.
+  useEffect(() => {
+    maybeAutoBench((msg) => setStatus(msg))
+      .then((r) => {
+        if (r) {
+          setResult(
+            `[autobench] ${r.nPoints.toLocaleString("pt-BR")} pts em ` +
+              `${r.transferMs} ms (${r.mbPerSec} MB/s); frames longos ` +
+              `${r.longFrames}/${r.frames} (maior gap ${r.maxGapMs} ms); ` +
+              `cancelar clique→idle ${r.cancelClickToIdleMs} ms ` +
+              `(${r.cancelUnder1s ? "✓ < 1 s" : "✗ ≥ 1 s"}).`,
+          );
+          setStatus("autobench concluído");
+        }
+      })
+      .catch((e) => setStatus(`autobench erro: ${String(e)}`));
   }, []);
 
   async function handleGenerate() {
