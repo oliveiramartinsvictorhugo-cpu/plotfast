@@ -18,6 +18,7 @@ incremental de BLOB exigido pelo spike.
 | --- | --- | --- | --- | --- |
 | `rusqlite` | 0.44 | MIT | sim | API segura sobre o SQLite; abertura, PRAGMAs, BLOB incremental |
 | `libsqlite3-sys` | 0.41 (transitiva) | MIT | sim | FFI + amalgamação do SQLite (feature `bundled`) |
+| `sha2` | 0.11 | MIT OR Apache-2.0 | sim | SHA-256 do `.plotfast` gerado (gate de reprodutibilidade da Tarefa 3) |
 
 Dependências transitivas trazidas por `rusqlite = { features = ["bundled", "blob"] }`
 (do `Cargo.lock` do spike, 22 pacotes): `fallible-iterator` 0.3,
@@ -29,12 +30,28 @@ BSD ou Zlib (permissivas já em `deny.toml`). A conformidade foi verificada por
 `advisories ok, bans ok, licenses ok, sources ok` — ver
 `docs/spikes/F0-4-sqlite-200mb.md` §Tarefa 1.
 
-> **Bloqueio conhecido (grafo com Tauri):** ao adicionar o Tauri na Tarefa 2, o
-> `cargo deny check` passa a falhar em `licenses` por crates **MPL-2.0** da
-> stack de webview do Tauri (`cssparser`, `cssparser-macros`, `selectors`,
-> `dtoa-short`, `option-ext`). MPL-2.0 não está na allow-list de `deny.toml`,
-> que exige **ADR** para incluí-la (Seção 20). É pré-existente (afeta também
-> F0-1/F0-3) e aguarda decisão do usuário; nenhuma crate foi alterada por isso.
+### Dependências MPL-2.0 (transitivas, não modificadas) — ADR-0004
+
+A stack de webview do Tauri 2 arrasta crates **MPL-2.0** por dependência
+transitiva. O ADR-0004 permite MPL-2.0 para dependências transitivas não
+modificadas; com isso `cargo deny check` passa limpo no grafo com Tauri
+(`advisories ok, bans ok, licenses ok, sources ok`, exit 0).
+
+| Crate | Licença SPDX | Origem |
+| --- | --- | --- |
+| `cssparser` | MPL-2.0 | stack de CSS do webview (Tauri) |
+| `cssparser-macros` | MPL-2.0 | idem |
+| `selectors` | MPL-2.0 | idem |
+| `dtoa-short` | MPL-2.0 | idem |
+| `option-ext` | MPL-2.0 | diretórios de sistema (Tauri) |
+
+Nenhuma dessas crates é modificada; são consumidas como publicadas no crates.io.
+Se alguma vier a ser modificada, a obrigação da MPL (disponibilizar o fonte do
+arquivo alterado) vale e deve ser registrada aqui (ADR-0004).
+
+> **Eigen 3.4.0 (C++):** MPL-2.0 (a conferir no `COPYING` da distribuição). Não
+> é crate; não aparece no grafo do `cargo deny`, mas a permissão de MPL-2.0 do
+> ADR-0004 mantém a política coerente com o Eigen já fixado (Seção 4, ADR-0003).
 
 > **SQLite (C):** domínio público (sem direitos reservados); embutido via
 > `libsqlite3-sys` com a feature `bundled`. Não é uma crate; não aparece no

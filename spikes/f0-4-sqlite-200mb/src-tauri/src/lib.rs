@@ -5,7 +5,9 @@
 //! assinatura final e implementação mínima/stub; a lógica real (gerar 200 MB,
 //! árvore, salvamento incremental, recuperação) entra nas Tarefas 3–6.
 
+pub mod gen;
 pub mod project;
+pub mod schema;
 
 use serde::Serialize;
 

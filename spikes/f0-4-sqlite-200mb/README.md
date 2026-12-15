@@ -8,6 +8,17 @@ plano; spec em `.kiro/specs/f0-4-sqlite-200mb/`).
 Driver escolhido na Tarefa 1: **`rusqlite` 0.44** (`bundled` + `blob`) — ver
 `THIRD_PARTY.md` e `docs/spikes/F0-4-sqlite-200mb.md`.
 
+## Gerar o projeto de 200 MB (Tarefa 3)
+
+```sh
+# a partir de src-tauri/
+cargo run --release --bin gen_project -- caminho/projeto.plotfast [seed]
+```
+
+Composição padrão: 20 datasets × 650.000 pontos (x,y float64), arrays em blocos
+de 256 KiB. Resultado medido: **200,1 MB**, SHA-256 reprodutível entre execuções
+(mesma semente → mesmo arquivo byte a byte). O `.plotfast` é gitignored.
+
 ## Estado (Tarefa 2 — scaffold)
 
 - Frontend React + Vite + TypeScript mínimo (`src/`), com um botão que testa a

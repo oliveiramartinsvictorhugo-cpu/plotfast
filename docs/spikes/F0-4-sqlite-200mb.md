@@ -1,6 +1,6 @@
 # Spike F0-4 — Projeto `.plotfast` (SQLite) de 200 MB (relatório)
 
-Status: **em andamento** (Tarefas 1–2 concluídas; Tarefas 3–9 pendentes).
+Status: **em andamento** (Tarefas 1–3 concluídas; Tarefas 4–9 pendentes).
 Última atualização: 2026-12-15.
 Protótipo: `spikes/f0-4-sqlite-200mb/` (casca Tauri isolada).
 Spec: `.kiro/specs/f0-4-sqlite-200mb/`.
@@ -12,7 +12,7 @@ incremental (WAL) e se recupera após fechamento à força (Seções 4 e 5 do pl
 
 | # | Critério do gate | Alvo | Estado |
 | --- | --- | --- | --- |
-| 1 | `.plotfast` ~200 MB reprodutível, `application_id`/`user_version`, BLOB em blocos | semente fixa | pendente (Tarefa 3) |
+| 1 | `.plotfast` ~200 MB reprodutível, `application_id`/`user_version`, BLOB em blocos | semente fixa | **OK** (200,1 MB; SHA-256 reprodutível) |
 | 2 | Abertura rápida (open → árvore só metadados, sem materializar BLOB) | ordem de ~1 s | pendente (Tarefa 4) |
 | 3 | Salvamento incremental em WAL (regrava só páginas afetadas) | commit em ~ms | pendente (Tarefa 5) |
 | 4 | Recuperação após kill (integrity_check ok, sem transação pela metade) | ≥N quedas | pendente (Tarefa 6) |
@@ -115,3 +115,48 @@ e exercitado em código compilado em `src-tauri/src/lib.rs`:
   Tauri — o que também afeta F0-1/F0-3. O gate da Tarefa 2 (`cargo build` +
   `pnpm build` limpos) está atendido; o `cargo deny` do grafo Tauri fica
   bloqueado por esta política.
+- **Resolvido:** ADR-0004 (2026-12-15) permite MPL-2.0 para dependências
+  transitivas não modificadas; `deny.toml` recebeu `MPL-2.0` na allow-list.
+  `cargo deny ... check` passou a dar **advisories ok, bans ok, licenses ok,
+  sources ok** (exit 0) no grafo com Tauri. Deps MPL registradas em
+  `THIRD_PARTY.md`.
+
+## 4. Tarefa 3 — Gerador determinístico do `.plotfast` ~200 MB — CONCLUÍDA
+
+### Entregue
+- `src-tauri/src/schema.rs`: esboço de esquema da Seção 5 (`sample`,
+  `measurement`, `raw_file`, `dataset`, `step`, `analysis`, `figure`,
+  `history`) + `dataset_chunk` (arrays em **BLOB por blocos**, Opção B do design;
+  `CHUNK_BYTES = 256 KiB`).
+- `src-tauri/src/gen.rs`: gerador determinístico (PRNG SplitMix64, sem crate
+  externa). Séries x/y suaves (2 gaussianas + linha de base + ruído ±0,5%),
+  float64 LE, divididas em blocos. `raw_file.content` sintético embutido.
+  Timestamps **fixos** (determinismo, sem `CURRENT_TIMESTAMP`). Geração em uma
+  transação única; arquivo limpo antes de gerar.
+- `src-tauri/src/bin/gen_project.rs`: binário que gera, relata tamanho/SHA-256
+  e avisa se sair do alvo 200 MB ± 10 MB.
+- `sha2` 0.11 adicionada (MIT OR Apache-2.0) só para o SHA-256 do relatório;
+  registrada em `THIRD_PARTY.md`.
+
+### Composição padrão (`GenConfig::default`)
+- seed `5786076947855441924` (= `0x504C465400000004`).
+- 5 amostras × 4 medições = **20 datasets**; **650.000 pontos** (x,y) por dataset.
+- Payload de arrays: 20 × 650.000 × 2 × 8 B = **198,4 MB**; `raw_file` 20 × 64 KiB.
+
+### Medido (Windows, build release)
+- **Tamanho:** 200,1 MB (**209.842.176 bytes**) — dentro do alvo 200 MB ± 10 MB.
+- **Reprodutível:** duas gerações → **mesmo SHA-256**
+  `82d4cfadad315382b77194318b15085f6de6817ff5fa268235f05c7c0a2eee7e`
+  (conferido pelo próprio binário e por `Get-FileHash` do PowerShell).
+- **`application_id`/`user_version`** corretos (conferido por teste).
+- **Tempo de geração:** ~2,8 s (release).
+- **Testes:** `cargo test` → **6/6** (inclui `same_seed_same_bytes` byte a byte,
+  `different_seed_differs`, contagem de linhas e nº de blocos). `cargo clippy
+  --all-targets` sem avisos; `cargo fmt --check` exit 0; `cargo deny ... check`
+  exit 0.
+
+### Nota de reprodutibilidade
+O SHA-256 idêntico depende de: transação única, ordem de inserção fixa,
+timestamps fixos e ausência de rowids aleatórios. Vale na **mesma plataforma**;
+divergência entre SOs (se houver) será registrada nas Tarefas 8/9. Só Windows
+nesta sessão.
