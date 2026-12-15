@@ -1,0 +1,37 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "PlotFast Spike F0-4",
+  "version": "0.0.0",
+  "identifier": "app.plotfast.spike.f0-4",
+  "build": {
+    "beforeDevCommand": "pnpm run dev",
+    "beforeBuildCommand": "pnpm run build",
+    "devUrl": "http://localhost:5174",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "PlotFast — Spike F0-4 (.plotfast SQLite 200 MB)",
+        "width": 900,
+        "height": 640,
+        "resizable": true,
+        "additionalBrowserArgs": "--disable-http-cache --disk-cache-size=1 --disable-application-cache"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}

@@ -1,0 +1,40 @@
+# Spike F0-4 — casca Tauri 2 do projeto `.plotfast` (SQLite)
+
+Protótipo isolado (descartável) que valida o formato de projeto do PlotFast: um
+`.plotfast` SQLite de **~200 MB** que **abre rápido**, faz **salvamento
+incremental** (WAL) e **se recupera após fechamento à força** (Seções 4 e 5 do
+plano; spec em `.kiro/specs/f0-4-sqlite-200mb/`).
+
+Driver escolhido na Tarefa 1: **`rusqlite` 0.44** (`bundled` + `blob`) — ver
+`THIRD_PARTY.md` e `docs/spikes/F0-4-sqlite-200mb.md`.
+
+## Estado (Tarefa 2 — scaffold)
+
+- Frontend React + Vite + TypeScript mínimo (`src/`), com um botão que testa a
+  ponte Tauri via `PlotFastHost.ping()` (`src/projectHost.ts`).
+- Núcleo Rust fino (`src-tauri/`) atrás da ponte `PlotFastHost`: comandos
+  `open_project`, `project_tree`, `apply_change`, `reopen_and_report` com a
+  assinatura final e implementação mínima/stub. A camada de projeto
+  (`src-tauri/src/project.rs`) traz os helpers de PRAGMA/BLOB verificados na
+  Tarefa 1.
+- Sem rede: `capabilities/default.json` só concede `core:default`; o acesso ao
+  arquivo `.plotfast` é feito pelo núcleo Rust pelo caminho passado nos comandos.
+
+## Rodar
+
+```sh
+# a partir desta pasta
+pnpm install
+pnpm run build        # tsc + vite build (checa tipos)
+pnpm run tauri dev    # abre a janela
+```
+
+O projeto `.plotfast` de ~200 MB é gerado sinteticamente (Tarefa 3) e **não é
+versionado** (`.gitignore`).
+
+## Fora do escopo da Tarefa 2
+
+Gerar o `.plotfast` de 200 MB (Tarefa 3), abertura rápida + árvore só-metadados
+(Tarefa 4), salvamento incremental (Tarefa 5), recuperação após kill (Tarefa 6),
+BLOB em blocos + compressão (Tarefa 7) e medição nos webviews (Tarefa 8). Ver
+`tasks.md`.
