@@ -1,32 +1,25 @@
 //! Spike 4 (F0-4) — casca Tauri 2 do projeto `.plotfast` (SQLite).
 //!
 //! Núcleo Rust fino: o webview nunca fala SQL; chama os comandos abaixo pela
-//! ponte `PlotFastHost` (TS). A Tarefa 2 entrega o scaffold — comandos com a
-//! assinatura final e implementação mínima/stub; a lógica real (gerar 200 MB,
-//! árvore, salvamento incremental, recuperação) entra nas Tarefas 3–6.
+//! ponte `PlotFastHost` (TS). Tarefa 4 entrega a abertura rápida + árvore
+//! só-metadados; salvamento incremental (5) e recuperação (6) seguem stubs.
 
 pub mod gen;
 pub mod project;
 pub mod schema;
+pub mod tree;
 
 use serde::Serialize;
+use std::time::Instant;
+use tree::{build_tree, open_validated, ProjectTree};
 
-/// Resumo de um nó da árvore do explorador (só metadados; nunca os BLOBs).
+/// Resultado de abrir um projeto: a árvore (só metadados) + o tempo medido
+/// "open → árvore pronta" em milissegundos (critério 2 do gate).
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SampleNode {
-    pub id: String,
-    pub name: String,
-    pub measurement_count: i64,
-}
-
-/// Árvore do projeto devolvida à UI (só metadados — Seção 5 / design.md §5).
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectTree {
-    pub application_id_ok: bool,
-    pub integrity_ok: bool,
-    pub samples: Vec<SampleNode>,
+pub struct OpenResult {
+    pub tree: ProjectTree,
+    pub open_ms: f64,
 }
 
 /// Teste de ponte (como no F0-3): confirma que o webview alcança o núcleo Rust.
@@ -35,26 +28,31 @@ fn ping() -> String {
     "pong".to_string()
 }
 
-/// Abre e valida um `.plotfast` (Tarefa 4). Hoje: abre com WAL, confere
-/// `application_id` e `integrity_check`. Rejeita quem não é `.plotfast`.
+/// Abre, valida e monta a árvore de um `.plotfast` (Tarefa 4), medindo o tempo
+/// total "open → árvore pronta". Nenhum BLOB (`content`/`bytes`) é carregado.
+/// Rejeita arquivo que não seja `.plotfast` ou com integridade quebrada.
 #[tauri::command]
-fn open_project(path: String) -> Result<bool, String> {
-    let conn = project::open_with_wal(&path).map_err(|e| e.to_string())?;
-    let id = project::read_application_id(&conn).map_err(|e| e.to_string())?;
-    if id != project::PLOTFAST_APPLICATION_ID {
-        return Err(format!(
-            "não é um .plotfast (application_id = {id:#010x}, esperado {:#010x})",
-            project::PLOTFAST_APPLICATION_ID
-        ));
-    }
-    project::integrity_ok(&conn).map_err(|e| e.to_string())
+fn open_project(path: String) -> Result<OpenResult, String> {
+    let t0 = Instant::now();
+    let conn = open_validated(&path).map_err(|e| e.to_string())?;
+    let tree = build_tree(&conn).map_err(|e| e.to_string())?;
+    let open_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    Ok(OpenResult { tree, open_ms })
 }
 
-/// Monta a árvore do explorador só com metadados (Tarefa 4). Stub: devolve a
-/// estrutura, sem consultar tabelas (elas entram na Tarefa 3).
+/// Monta só a árvore (sem remedir a abertura). Reusa `open_validated`.
 #[tauri::command]
-fn project_tree(_path: String) -> Result<ProjectTree, String> {
-    Err("project_tree: pendente da Tarefa 4 (árvore só-metadados)".to_string())
+fn project_tree(path: String) -> Result<ProjectTree, String> {
+    let conn = open_validated(&path).map_err(|e| e.to_string())?;
+    build_tree(&conn).map_err(|e| e.to_string())
+}
+
+/// Lê um bloco de um dataset sob demanda (I/O incremental de BLOB), sem
+/// carregar os demais. Devolve os bytes crus do bloco.
+#[tauri::command]
+fn read_chunk(path: String, dataset_id: String, chunk_index: i64) -> Result<Vec<u8>, String> {
+    let conn = open_validated(&path).map_err(|e| e.to_string())?;
+    tree::read_dataset_chunk(&conn, &dataset_id, chunk_index).map_err(|e| e.to_string())
 }
 
 /// Aplica uma alteração pequena (novo step/figure + history) em transação
@@ -78,6 +76,7 @@ pub fn run() {
             ping,
             open_project,
             project_tree,
+            read_chunk,
             apply_change,
             reopen_and_report
         ])

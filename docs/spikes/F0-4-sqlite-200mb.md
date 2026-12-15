@@ -1,6 +1,6 @@
 # Spike F0-4 — Projeto `.plotfast` (SQLite) de 200 MB (relatório)
 
-Status: **em andamento** (Tarefas 1–3 concluídas; Tarefas 4–9 pendentes).
+Status: **em andamento** (Tarefas 1–4 concluídas; Tarefas 5–9 pendentes).
 Última atualização: 2026-12-15.
 Protótipo: `spikes/f0-4-sqlite-200mb/` (casca Tauri isolada).
 Spec: `.kiro/specs/f0-4-sqlite-200mb/`.
@@ -13,7 +13,7 @@ incremental (WAL) e se recupera após fechamento à força (Seções 4 e 5 do pl
 | # | Critério do gate | Alvo | Estado |
 | --- | --- | --- | --- |
 | 1 | `.plotfast` ~200 MB reprodutível, `application_id`/`user_version`, BLOB em blocos | semente fixa | **OK** (200,1 MB; SHA-256 reprodutível) |
-| 2 | Abertura rápida (open → árvore só metadados, sem materializar BLOB) | ordem de ~1 s | pendente (Tarefa 4) |
+| 2 | Abertura rápida (open → árvore só metadados, sem materializar BLOB) | ordem de ~1 s | **OK** (mediana 223 ms; árvore 0,9 ms) |
 | 3 | Salvamento incremental em WAL (regrava só páginas afetadas) | commit em ~ms | pendente (Tarefa 5) |
 | 4 | Recuperação após kill (integrity_check ok, sem transação pela metade) | ≥N quedas | pendente (Tarefa 6) |
 | 5 | Desfazer/refazer sobrevivem a reabrir | coerente | pendente (Tarefa 6) |
@@ -160,3 +160,51 @@ O SHA-256 idêntico depende de: transação única, ordem de inserção fixa,
 timestamps fixos e ausência de rowids aleatórios. Vale na **mesma plataforma**;
 divergência entre SOs (se houver) será registrada nas Tarefas 8/9. Só Windows
 nesta sessão.
+
+## 5. Tarefa 4 — Abertura rápida + árvore só-metadados — CONCLUÍDA
+
+### Entregue
+- `src-tauri/src/tree.rs`:
+  - `open_validated(path)`: abre com WAL + `synchronous=NORMAL`, confere
+    `application_id` (valor errado → `NotPlotfast`) e `integrity_check`
+    (falha → `IntegrityFailed`). Trata o arquivo como **não confiável** na
+    abertura (fronteira de confiança, Seção 4).
+  - `build_tree(conn)`: monta a árvore (amostras → medições, com `technique`,
+    `instrument_profile`, `acquired_at`, `dataset_id`, `n_rows`, `n_chunks`)
+    lendo **só colunas de metadados** — nenhuma consulta toca
+    `raw_file.content` nem `dataset_chunk.bytes`.
+  - `read_dataset_chunk(conn, dataset_id, i)`: lê **um** bloco sob demanda por
+    I/O incremental de BLOB (`blob_open`), sem carregar os demais.
+- `src-tauri/src/lib.rs`: comandos `open_project` (devolve `OpenResult` com a
+  árvore + `open_ms`), `project_tree`, `read_chunk`. Ponte TS `projectHost.ts`
+  atualizada com os tipos correspondentes.
+- `src-tauri/src/bin/open_bench.rs`: mede "open → árvore pronta" sem GUI
+  (a medição na janela WebView2 é a Tarefa 8).
+
+### Medido (Windows, build release, arquivo de 200,1 MB, 7 repetições)
+- **open → árvore (total):** min 216,7 ms | **mediana 223,0 ms** | max 331,3 ms
+  — muito abaixo do alvo de ~1 s.
+- **Atribuição do tempo:**
+  - **árvore (só metadados):** mediana **0,91 ms** — confirma que a montagem da
+    árvore **não** materializa BLOBs.
+  - **open + validate (inclui `integrity_check`):** mediana **222,0 ms** —
+    domina o total.
+- **Leitura lazy de 1 bloco (256 KiB) sob demanda:** **0,29 ms** — prova de que
+  os arrays são lidos por bloco, fora da abertura.
+
+### Achado — `integrity_check` domina a abertura
+O `PRAGMA integrity_check` percorre todas as páginas do arquivo (~200 MB), o que
+responde por ~99% do tempo de abertura (222 ms de 223 ms). A montagem da árvore
+em si é ~1 ms. Consequência de design para a Fase 1 (dedução minha, a decidir):
+rodar `integrity_check` completo **apenas após recuperação de fechamento à
+força** (Tarefa 6), e não em toda abertura, deixaria a abertura normal
+praticamente instantânea. Para o gate do spike, mesmo com o `integrity_check`
+em toda abertura, 223 ms já cumpre "abertura rápida". Registrado para a Tarefa 7
+reavaliar (abertura vs. integridade) e para a decisão final.
+
+### Testes e verificação
+`cargo test` → **9/9** (inclui `open_rejects_non_plotfast`,
+`tree_has_metadata_and_counts`, `lazy_chunk_read_matches_first_bytes`).
+`cargo clippy --all-targets` sem avisos; `cargo fmt --check` exit 0; `cargo deny
+… check` exit 0; `pnpm run build` (tsc+vite) exit 0; `cargo build --all-targets`
+sem avisos. Só Windows nesta sessão (WebView2 e macOS/Linux = Tarefas 8/9).

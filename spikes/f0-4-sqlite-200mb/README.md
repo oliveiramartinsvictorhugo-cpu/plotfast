@@ -19,6 +19,18 @@ Composição padrão: 20 datasets × 650.000 pontos (x,y float64), arrays em blo
 de 256 KiB. Resultado medido: **200,1 MB**, SHA-256 reprodutível entre execuções
 (mesma semente → mesmo arquivo byte a byte). O `.plotfast` é gitignored.
 
+## Medir abertura rápida (Tarefa 4)
+
+```sh
+# a partir de src-tauri/ (gera um projeto de ~200 MB se o caminho não existir)
+cargo run --release --bin open_bench -- caminho/projeto.plotfast [repeticoes]
+```
+
+Mede "open → árvore pronta" (só metadados, sem carregar BLOBs) e a leitura lazy
+de 1 bloco. Medido no Windows (release, 200,1 MB): **open→árvore mediana 223 ms**
+(dos quais a árvore em si é ~0,9 ms; o `integrity_check` domina), leitura lazy de
+1 bloco de 256 KiB em ~0,3 ms.
+
 ## Estado (Tarefa 2 — scaffold)
 
 - Frontend React + Vite + TypeScript mínimo (`src/`), com um botão que testa a

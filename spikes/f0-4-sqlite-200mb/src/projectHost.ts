@@ -1,21 +1,40 @@
 // projectHost.ts — ponte TS (PlotFastHost) para o núcleo Rust do Spike F0-4.
 //
 // O webview nunca fala SQL: chama estes comandos, que o núcleo Rust atende
-// contra o arquivo .plotfast (SQLite). Scaffold da Tarefa 2; a lógica real dos
-// comandos entra nas Tarefas 3–6.
+// contra o arquivo .plotfast (SQLite). Tarefa 4: abertura rápida + árvore
+// só-metadados + leitura lazy de bloco. applyChange/reopenAndReport = Tarefas 5-6.
 
 import { invoke } from "@tauri-apps/api/core";
+
+export interface MeasurementNode {
+  id: string;
+  technique: string;
+  instrumentProfile: string;
+  acquiredAt: string;
+  datasetId: string | null;
+  nRows: number | null;
+  nChunks: number | null;
+}
 
 export interface SampleNode {
   id: string;
   name: string;
-  measurementCount: number;
+  formula: string | null;
+  measurements: MeasurementNode[];
 }
 
 export interface ProjectTree {
   applicationIdOk: boolean;
   integrityOk: boolean;
+  sampleCount: number;
+  measurementCount: number;
   samples: SampleNode[];
+}
+
+export interface OpenResult {
+  tree: ProjectTree;
+  /** Tempo medido "open → árvore pronta", em ms. */
+  openMs: number;
 }
 
 /** Ponte fina para o núcleo Rust. Uma instância por aplicação. */
@@ -25,14 +44,23 @@ export const PlotFastHost = {
     return invoke<string>("ping");
   },
 
-  /** Abre e valida um .plotfast (WAL + application_id + integrity_check). */
-  openProject(path: string): Promise<boolean> {
-    return invoke<boolean>("open_project", { path });
+  /**
+   * Abre, valida (WAL + application_id + integrity_check) e monta a árvore
+   * (só metadados), medindo o tempo "open → árvore pronta". Nenhum BLOB é
+   * carregado na abertura.
+   */
+  openProject(path: string): Promise<OpenResult> {
+    return invoke<OpenResult>("open_project", { path });
   },
 
-  /** Árvore do explorador (só metadados). Pendente da Tarefa 4. */
+  /** Monta só a árvore do explorador (só metadados). */
   projectTree(path: string): Promise<ProjectTree> {
     return invoke<ProjectTree>("project_tree", { path });
+  },
+
+  /** Lê um bloco de um dataset sob demanda (I/O incremental de BLOB). */
+  readChunk(path: string, datasetId: string, chunkIndex: number): Promise<Uint8Array> {
+    return invoke<Uint8Array>("read_chunk", { path, datasetId, chunkIndex });
   },
 
   /** Alteração pequena em transação (salvamento incremental). Tarefa 5. */
