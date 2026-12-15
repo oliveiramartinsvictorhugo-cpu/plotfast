@@ -1,0 +1,101 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+body {
+  margin: 0;
+}
+
+.shell {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 2rem 1.5rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+
+.sub {
+  margin: 0.25rem 0 1.5rem;
+  opacity: 0.7;
+}
+
+.panel {
+  padding: 1rem;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 8px;
+}
+
+.buttons {
+  display: flex;
+  gap: 0.75rem;
+}
+
+button {
+  padding: 0.5rem 1rem;
+  font-size: 0.95rem;
+  border-radius: 6px;
+  border: 1px solid rgba(128, 128, 128, 0.5);
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.cancel {
+  border-color: #b91c1c;
+  color: #b91c1c;
+}
+
+.status {
+  margin: 0.75rem 0 0;
+}
+
+.spinner {
+  display: inline-block;
+  color: #2563eb;
+  font-size: 1rem;
+  will-change: transform;
+}
+
+.bar {
+  margin-top: 1rem;
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(128, 128, 128, 0.25);
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  background: #2563eb;
+  transition: width 0.1s linear;
+}
+
+.result {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  word-break: break-all;
+}
+
+.metric {
+  margin: 0.75rem 0 0;
+  font-size: 0.85rem;
+  opacity: 0.85;
+}
+
+.todo {
+  margin-top: 2rem;
+  font-size: 0.9rem;
+  opacity: 0.85;
+}
+
+.todo code {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+}

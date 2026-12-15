@@ -1,0 +1,6 @@
+# Gerados pelo Tauri/Cargo
+/target/
+/gen/schemas/
+
+# Sidecar embutido (copiado de native/build com o sufixo do triplo de plataforma)
+/binaries/

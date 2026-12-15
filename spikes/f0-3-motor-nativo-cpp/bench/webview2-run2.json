@@ -1,0 +1,14 @@
+{
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+  "nPoints": 1000000,
+  "transferMs": 6538.8,
+  "mbPerSec": 1.2,
+  "checksum": "17247494739364132067",
+  "bytes": 8000000,
+  "frames": 179,
+  "longFrames": 30,
+  "maxGapMs": 666.5,
+  "cancelClickToIdleMs": 29.2,
+  "cancelUnder1s": true,
+  "timestamp": "2026-12-15T18:39:19.409Z"
+}

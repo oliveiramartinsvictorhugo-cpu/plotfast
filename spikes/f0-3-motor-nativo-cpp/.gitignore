@@ -1,0 +1,9 @@
+# Dependências e builds do spike isolado
+node_modules/
+dist/
+target/
+*.tsbuildinfo
+.vite/
+
+# Binário do sidecar copiado de native/build (artefato de build, não versionar)
+src-tauri/binaries/
