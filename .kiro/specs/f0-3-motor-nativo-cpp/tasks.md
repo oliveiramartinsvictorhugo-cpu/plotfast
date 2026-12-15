@@ -1,0 +1,29 @@
+# Tasks — Spike 3 (`F0-3`): Motor Nativo C++ como Sidecar
+
+> Experimento de viabilidade isolado. Marque o status aqui e sincronize `docs/devlog/AAAA-MM-DD.md` ao concluir ou pausar, para que o Codex possa retomar/revisar (AGENTS.md §2, steering §1). Dados apenas sintéticos — nenhum dado de fabricante (AGENTS.md §3).
+
+- [x] 1. Extrair o kernel numérico do protótipo legado para `native/`, sem nada do navegador. — ler (não editar) `kernel.cpp` e o script de compilação em `plotfast-html/`; isolar a parte numérica em `native/src/`, exposta por `native/include/plotfast_native.h` em `extern "C"` (interface C, sem tipos C++ no ABI). Seção 9, "Ordem de entrega do motor", passo 1.
+  - **Desvio verificado:** o HTML legado **não tem `kernel.cpp` como fonte** — embute só o WASM compilado (base64) e a camada JS. Extraiu-se o **contrato do ABI** (`_pf_fit`, layout do buffer, parâmetros do solver), não código. Registrado em `docs/memory/legacy-html-notes.md` §3.
+  - Entregue: `native/include/plotfast_native.h` (interface C: gerador `pf_job_*` + contrato `pf_fit`), `native/src/plotfast_native.cpp` (gerador determinístico SplitMix64 + checksum FNV-1a; `pf_fit` é stub → Fase 1), `native/tests/test_generator.cpp`. `native/README.md` atualizado.
+  - Verificado: compilado com MSVC `/std:c++17 /W4 /O2` (sem avisos); teste passou (determinismo + checksum reprodutível; `pf_fit` recusa entrada inválida e retorna `NOT_IMPLEMENTED`). CMake/CTest multiplataforma = Tarefa 2.
+
+- [ ] 2. Criar `native/CMakeLists.txt` com Ceres 2.1.0 + Eigen 3.4.0 nas versões fixas, sem `fast-math`. — alvos `plotfast_native` (lib, interface C) e `plotfast_sidecar` (executável); obtenção de dependências fixada (find_package com checagem de versão ou FetchContent por tag) e registrada; falha de versão = erro de configuração. Atualizar `native/README.md` (hoje diz "ainda sem CMakeLists.txt"). Steering `rust-native.md`.
+
+- [ ] 3. Implementar o sidecar C++ que gera 1.000.000 de pontos `float64` sintéticos e os entrega como payload binário com framing (cabeçalho `n_points` + checksum). — stdout binário (Opção A do design) com progresso em canal separado; respeitar encerramento do processo a limpo. CTest em `native/tests/` conferindo layout, contagem e checksum determinístico. Seção 4 ("ArrayBuffer, não JSON").
+
+- [ ] 4. Scaffold da casca Tauri 2 mínima do spike em `spikes/f0-3-motor-nativo-cpp/`. — React + Vite + TS no frontend; `src-tauri/` com `tauri-plugin-shell`, `externalBin: ["binaries/plotfast-sidecar"]` (sufixo do triplo de plataforma) e capability `shell:allow-execute` com `sidecar: true` e `args` restritos (permissão por argumento, Seção 4). Núcleo Rust fino atrás de `PlotFastHost`.
+
+- [ ] 5. Implementar o ciclo de vida do job no Rust e a leitura do `ArrayBuffer` no webview, sem travar a UI. — `invoke("start_job")` → `sidecar().spawn()`, guardar `CommandChild` por `jobId`; repassar bytes crus ao webview (sem JSON); frontend lê `ArrayBuffer` em `Worker`/em fatias e valida contagem = 1.000.000 + checksum. Animação de referência (`requestAnimationFrame`) rodando durante toda a operação para detectar travamento.
+
+- [ ] 6. Implementar o cancelamento por encerramento do processo com alvo < 1 s. — `invoke("cancel_job", jobId)` → `child.kill()`; voltar ao idle quando `CommandEvent::Terminated` chegar; descartar qualquer `chunk`/`done` de `jobId` cancelado ou não-corrente (resultado de tarefa cancelada nunca é publicado). Seção 4.
+
+- [ ] 7. Medir no WebView2 (Windows) e no WKWebView (macOS): tempo de geração, tempo de transferência do `ArrayBuffer`, frames longos da UI durante a operação e latência de cancelamento (clique → idle). — Linux (WebKitGTK) se houver runner. Confirmar os gates: 1M em `ArrayBuffer`, UI sem travar, cancelar < 1 s.
+
+- [ ] 8. Rodar a verificação e registrar o relatório. — `cmake`/`ctest`, `cargo fmt --check` + `cargo clippy --locked` + `cargo test`, `pnpm typecheck`/`pnpm build`; escrever `docs/spikes/F0-3-motor-nativo-cpp.md` com medições reais, decisão de transporte (A/B/C), plataformas cobertas e horas; **confirmar ou reprovar** o ADR do motor nativo (a conferir). Atualizar `docs/devlog/AAAA-MM-DD.md` e `docs/memory/` (handoff).
+
+## Critérios de saída (gate)
+- [ ] CMake configura/compila/testa `native/` com Ceres 2.1.0 + Eigen 3.4.0 (sem `fast-math`) em Windows e macOS.
+- [ ] Sidecar devolve 1.000.000 de pontos ao webview como `ArrayBuffer` (binário, não JSON), contagem e checksum conferidos.
+- [ ] UI permanece responsiva durante geração e transferência (evidência de frames longos registrada).
+- [ ] Cancelamento encerra o processo e volta ao idle em < 1 s; resultado cancelado nunca publicado.
+- [ ] Relatório em `docs/spikes/F0-3-motor-nativo-cpp.md` com veredito do ADR.
