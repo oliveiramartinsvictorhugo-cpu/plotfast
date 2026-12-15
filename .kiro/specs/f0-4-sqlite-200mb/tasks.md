@@ -43,8 +43,13 @@
   - **Critério 5:** `history_is_coherent` confirma comando + inverso persistidos após a queda; aplicar o inverso (executar o desfazer) é da Fase 1.
   - **Verificado (rodei):** `cargo test` **14/14** (2 novos de `recovery`); `crash_test` 45/45; clippy `--all-targets` limpo; `cargo fmt --check` exit 0; `cargo deny … check` exit 0; `cargo build --all-targets` sem avisos; `pnpm run build` exit 0. Só Windows (macOS/Linux = Tarefas 8/9).
 
-- [ ] 7. Medir BLOBs em blocos e decidir a compressão. — repetir abertura/leitura aleatória/commit com tamanhos de bloco 64 KiB / 256 KiB / 1 MiB; medir com e sem compressão rápida por bloco (ex.: `zstd` baixo ou `lz4`) o par (razão de compressão, tempo de abertura/salvamento). Decidir e registrar a escolha (incluindo "nenhuma") com os números. Crate de compressão, se entrar, passa por `cargo deny` + `THIRD_PARTY.md`. Seção 5.
+- [x] 7. Medir BLOBs em blocos e decidir a compressão. — repetir abertura/leitura aleatória/commit com tamanhos de bloco 64 KiB / 256 KiB / 1 MiB; medir com e sem compressão rápida por bloco (ex.: `zstd` baixo ou `lz4`) o par (razão de compressão, tempo de abertura/salvamento). Decidir e registrar a escolha (incluindo "nenhuma") com os números. Crate de compressão, se entrar, passa por `cargo deny` + `THIRD_PARTY.md`. Seção 5.
   - Gate da tarefa: tamanho de bloco e decisão de compressão escolhidos com evidência numérica.
+  - **Entregue:** `src-tauri/src/bin/blob_bench.rs` (esquema isolado; mede 3 tamanhos × {nenhuma, zstd-3} sobre ~50 MB de arrays: tamanho/razão, abertura, leitura aleatória de bloco com descompressão, commit). Crate `zstd` 0.14 (BSD-3-Clause) em `THIRD_PARTY.md`; `cargo deny` limpo.
+  - **Medido (release, payload ~50 MB):** compressão rende pouco (razão **1,08–1,11×**; float64 com ruído comprime mal); leitura aleatória por bloco cresce com o tamanho (64 KiB 0,31 ms → 1 MiB 1,86 ms; com zstd dobra a 256 KiB: 0,45→0,82 ms); commit plano (~0,07 ms); abertura ~48–55 ms.
+  - **Decisão:** **bloco 256 KiB** (meio-termo entre overhead de linhas e leitura parcial) e **sem compressão** (ganho de ~10% não paga a latência extra de leitura + dependência + complexidade). Reavaliável na Fase 1 com dados reais (o `zstd` fica no `blob_bench` para remedir).
+  - **Ressalva:** o perfil sintético (ruído uniforme por ponto) é quase pior caso para compressão de float; dados reais podem comprimir mais — decisão de "nenhuma" é reavaliável, não definitiva.
+  - **Verificado (rodei):** `blob_bench` 6 combinações ok; `cargo test` **14/14**; `cargo clippy --all-targets` limpo; `cargo fmt --check` exit 0; `cargo deny … check` exit 0 (com zstd). Só Windows.
 
 - [ ] 8. Medir pela ponte na janela real (WebView2 Windows; macOS/Linux em CI se houver runner). — cronometrar open→árvore, commit incremental e o ciclo kill→reabrir+relatório pela UI/`PlotFastHost`; confirmar os gates: abre rápido, salva incremental, recupera após kill. Comparar com os números do harness sem GUI.
   - Gate da tarefa: medições reais na janela registradas; divergência vs. harness explicada.
@@ -57,6 +62,6 @@
 - [x] Salvamento incremental em WAL: commit de alteração pequena em ~ms, sem escalar com os 200 MB; crescimento do `-wal` e custo do checkpoint medidos. — commit mediana 0,16 ms; Tarefa 5.
 - [x] Recuperação após kill: ≥N quedas em pontos variados, todas com `integrity_check == ok`, sem transação pela metade, dados brutos inalterados, `history` coerente, aviso de recuperação. — 45 quedas, 0 falhas; Tarefa 6.
 - [x] Desfazer/refazer continuam do ponto esperado após reabrir. — `history` coerente pós-queda (persistência); aplicar inverso = Fase 1.
-- [ ] Tamanho de bloco e compressão decididos com números reais. — Tarefa 7.
+- [x] Tamanho de bloco e compressão decididos com números reais. — 256 KiB, sem compressão (Tarefa 7).
 - [ ] Relatório em `docs/spikes/F0-4-sqlite-200mb.md`; veredito (confirma/reprova SQLite+WAL) alimentando o ADR do formato de projeto. — Tarefa 9.
 - [ ] macOS/Linux: medir em CI quando houver runner (registrar se não coberto nesta sessão). — Tarefas 8/9.

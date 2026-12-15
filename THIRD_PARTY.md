@@ -19,6 +19,7 @@ incremental de BLOB exigido pelo spike.
 | `rusqlite` | 0.44 | MIT | sim | API segura sobre o SQLite; features `bundled`+`blob`+`wal` (PRAGMAs, BLOB incremental, `wal_checkpoint_v2`) |
 | `libsqlite3-sys` | 0.41 (transitiva) | MIT | sim | FFI + amalgamação do SQLite (feature `bundled`) |
 | `sha2` | 0.11 | MIT OR Apache-2.0 | sim | SHA-256 do `.plotfast` gerado (gate de reprodutibilidade da Tarefa 3) |
+| `zstd` (+ `zstd-safe`, `zstd-sys`) | 0.14 | BSD-3-Clause | sim | compressão por bloco avaliada na Tarefa 7 (só no `blob_bench`) |
 
 Dependências transitivas trazidas por `rusqlite = { features = ["bundled", "blob"] }`
 (do `Cargo.lock` do spike, 22 pacotes): `fallible-iterator` 0.3,

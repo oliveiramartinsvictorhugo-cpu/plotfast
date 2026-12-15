@@ -1,6 +1,6 @@
 # Spike F0-4 — Projeto `.plotfast` (SQLite) de 200 MB (relatório)
 
-Status: **em andamento** (Tarefas 1–6 concluídas; Tarefas 7–9 pendentes).
+Status: **em andamento** (Tarefas 1–7 concluídas; Tarefas 8–9 pendentes).
 Última atualização: 2026-12-15.
 Protótipo: `spikes/f0-4-sqlite-200mb/` (casca Tauri isolada).
 Spec: `.kiro/specs/f0-4-sqlite-200mb/`.
@@ -17,7 +17,7 @@ incremental (WAL) e se recupera após fechamento à força (Seções 4 e 5 do pl
 | 3 | Salvamento incremental em WAL (regrava só páginas afetadas) | commit em ~ms | **OK** (mediana 0,16 ms; 780× menos que reescrever) |
 | 4 | Recuperação após kill (integrity_check ok, sem transação pela metade) | ≥N quedas | **OK** (45 quedas, 0 falhas; dados brutos intactos) |
 | 5 | Desfazer/refazer sobrevivem a reabrir | coerente | **OK** (history coerente pós-queda) |
-| 6 | BLOB em blocos + decisão de compressão | com números | pendente (Tarefa 7) |
+| 6 | BLOB em blocos + decisão de compressão | com números | **OK** (256 KiB; sem compressão — ganho ~10% não compensa) |
 
 ## 2. Tarefa 1 — Escolha e registro do driver SQLite em Rust — CONCLUÍDA
 
@@ -309,3 +309,56 @@ Fase 1.
 `crash_test` → 45/45 OK. `cargo clippy --all-targets` sem avisos; `cargo fmt
 --check` exit 0; `cargo deny … check` exit 0; `cargo build --all-targets` sem
 avisos; `pnpm run build` exit 0. Só Windows (macOS/Linux = Tarefas 8/9).
+
+## 8. Tarefa 7 — Tamanho de bloco e compressão — CONCLUÍDA
+
+### Método
+`src-tauri/src/bin/blob_bench.rs` (esquema isolado, não mexe no de produção):
+para cada combinação de **tamanho de bloco** (64 KiB / 256 KiB / 1 MiB) ×
+**compressão** (nenhuma / `zstd`-3), constrói um `.plotfast` com ~50 MB de
+arrays (10 datasets × 327.680 pontos, mesma curva suave + ruído do gerador) e
+mede: tamanho do arquivo (→ razão), abertura+validação, leitura aleatória de 1
+bloco (inclui descompressão, 500 leituras) e commit incremental (mediana de 100).
+Crate `zstd` 0.14 (BSD-3-Clause) adicionada; `cargo deny` passou limpo.
+
+### Medido (Windows, build release, payload ~50 MB)
+
+| bloco | compress | arquivo MB | razão | abrir ms | leit. bloco ms | commit ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| 64 KiB | nenhuma | 50,4 | 1,00 | 55,3 | 0,308 | 0,072 |
+| 64 KiB | zstd-3 | 46,5 | 1,08 | 53,6 | 0,353 | 0,077 |
+| 256 KiB | nenhuma | 50,1 | 1,00 | 53,9 | 0,445 | 0,071 |
+| 256 KiB | zstd-3 | 45,7 | 1,10 | 48,9 | 0,815 | 0,075 |
+| 1 MiB | nenhuma | 50,1 | 1,00 | 52,4 | 1,86 | 0,075 |
+| 1 MiB | zstd-3 | 45,2 | 1,11 | 48,1 | 2,97 | 0,075 |
+
+### Leitura dos números
+- **Compressão rende pouco (~1,08–1,11×, só 8–11% menor).** Séries float64 com
+  ruído por ponto têm alta entropia nos bits baixos da mantissa; o zstd comprime
+  bem a coluna x (monotônica), mas quase nada a coluna y ruidosa.
+- **Bloco menor → leitura aleatória por bloco mais rápida** (64 KiB 0,31 ms vs.
+  1 MiB 1,86 ms), pois ler um bloco materializa o bloco inteiro. Com compressão
+  o custo de descompressão cresce com o bloco (1 MiB zstd = 2,97 ms, ~1,6× o
+  sem compressão).
+- **Commit é plano (~0,07 ms)** em todas as combinações — não toca os blocos.
+- **Abertura** é parecida (~48–55 ms para 50 MB), levemente menor com
+  compressão (menos bytes para ler/`integrity_check`).
+
+### Decisão
+- **Tamanho de bloco: 256 KiB.** Equilíbrio entre overhead de linhas (64 KiB
+  gera 4× mais linhas) e custo de leitura parcial (1 MiB lê blocos grandes só
+  para pegar uma faixa). 64 KiB tem a leitura mais rápida, mas mais linhas/índice;
+  256 KiB é o meio-termo e já era o ponto de partida do design.
+- **Compressão: NENHUMA (por ora).** O ganho de ~10% no tamanho não compensa
+  (a) dobrar a latência de leitura aleatória a 256 KiB, (b) a dependência extra
+  (`zstd`/C) e (c) a complexidade de um caminho de descompressão em toda leitura
+  de array. Fica como **opção reavaliável na Fase 1** se o perfil real de dados
+  comprimir melhor (ex.: dados sem ruído ou inteiros) ou se o tamanho em disco
+  virar restrição.
+
+### Ressalva honesta
+A razão de compressão depende do perfil dos dados. O perfil sintético usa ruído
+uniforme por ponto (±0,5%), que é o **pior caso** para compressão de float. Dados
+reais com menos ruído ou colunas inteiras podem comprimir bem mais; por isso a
+decisão de "nenhuma" é **reavaliável**, não definitiva. O `zstd` fica integrado
+no `blob_bench` para remedir quando houver dados reais (`plotfast-test-data`).

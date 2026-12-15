@@ -57,6 +57,17 @@ por ponto e, após cada queda, reabre e confere `integrity_check`, fingerprint
 dos dados brutos, `history` e ausência de transação pela metade. Medido no
 Windows: **45 quedas, 0 falhas**.
 
+## Tamanho de bloco e compressão (Tarefa 7)
+
+```sh
+# a partir de src-tauri/ (payload de arrays em MB; padrão 50)
+cargo run --release --bin blob_bench -- [payload_mb]
+```
+
+Mede 64 KiB/256 KiB/1 MiB × {nenhuma, zstd-3}. Decisão (Windows): **256 KiB, sem
+compressão** — a compressão rende só ~10% em float64 ruidoso e dobra a latência
+de leitura aleatória a 256 KiB. Reavaliável na Fase 1 com dados reais.
+
 ## Estado (Tarefa 2 — scaffold)
 
 - Frontend React + Vite + TypeScript mínimo (`src/`), com um botão que testa a

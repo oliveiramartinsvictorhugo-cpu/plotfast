@@ -30,3 +30,6 @@ rusqlite = { version = "0.44", features = ["bundled", "blob", "wal"] }
 # SHA-256 do arquivo gerado para o gate de reprodutibilidade (Tarefa 3) e, no
 # futuro, hash de raw_file. MIT OR Apache-2.0; já estava no grafo via Tauri.
 sha2 = "0.11"
+# Compressão por bloco avaliada na Tarefa 7 (razão vs. tempo de abertura/salvamento).
+# BSD-3-Clause (na allow-list do deny.toml). Usada só no benchmark blob_bench.
+zstd = "0.14"
