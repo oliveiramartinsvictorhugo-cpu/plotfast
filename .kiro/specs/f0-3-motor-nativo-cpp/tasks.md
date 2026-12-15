@@ -37,12 +37,12 @@
   - **Bugs reais encontrados e corrigidos:** (1) `tauri-plugin-shell` lia stdout por linhas → `set_raw_out(true)`; (2) serde `rename_all` não renomeia campos de variantes → `rename_all_fields="camelCase"` (o `byteCount` chegava `undefined`); (3) canais `on_data`/`on_status` sem ordem cruzada → finalizar só com `received === expectedBytes`.
   - **Em aberto:** mover remontagem+validação do `ArrayBuffer` para Web Worker e remedir (corrige o critério 3); build de release; macOS (WKWebView) e Linux (WebKitGTK). Só Windows nesta sessão.
 
-- [ ] 8. Rodar a verificação e registrar o relatório. — `cmake`/`ctest`, `cargo fmt --check` + `cargo clippy --locked` + `cargo test`, `pnpm typecheck`/`pnpm build`; escrever `docs/spikes/F0-3-motor-nativo-cpp.md` com medições reais, decisão de transporte (A/B/C), plataformas cobertas e horas; **confirmar ou reprovar** o ADR do motor nativo (a conferir). Atualizar `docs/devlog/AAAA-MM-DD.md` e `docs/memory/` (handoff).
+- [x] 8. Rodar a verificação e registrar o relatório. — `cmake --build`/`ctest`, `cargo fmt --check` + `cargo clippy --locked` + `cargo test`, `pnpm exec tsc --noEmit`/`pnpm exec vite build`; relatório atualizado com medições reais, transporte Opção A, plataformas cobertas e esforço (não medido); criado ADR-0003 com status condicionado; resultado registrado no devlog.
 
 ## Critérios de saída (gate)
 - [~] CMake configura/compila/testa `native/` com Ceres 2.1.0 + Eigen 3.4.0 (sem `fast-math`) — **Windows** ok (ctest 3/3); macOS pendente (CI).
 - [x] Sidecar devolve 1.000.000 de pontos ao webview como `ArrayBuffer` (binário, não JSON), contagem e checksum conferidos. — medido no WebView2 (Windows): 8.000.000 bytes, checksum confere.
 - [ ] UI permanece responsiva durante geração e transferência (evidência de frames longos registrada). — **NÃO atendido** no caminho ingênuo (28–30 frames longos; gap até ~670 ms). Correção: ler o `ArrayBuffer` em Web Worker + build de release; remedir.
 - [x] Cancelamento encerra o processo e volta ao idle em < 1 s; resultado cancelado nunca publicado. — clique→idle 29–57 ms no WebView2; resultado cancelado descartado.
-- [x] Relatório em `docs/spikes/F0-3-motor-nativo-cpp.md` (gate parcial; veredito do ADR do motor nativo: a criar).
+- [x] Relatório em `docs/spikes/F0-3-motor-nativo-cpp.md` (gate parcial; veredito condicionado em ADR-0003).
 - [ ] macOS (WKWebView) e Linux (WebKitGTK/Ubuntu 22.04): sem medição nesta sessão.

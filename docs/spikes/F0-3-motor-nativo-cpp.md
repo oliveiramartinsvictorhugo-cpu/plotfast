@@ -1,6 +1,6 @@
 # Spike F0-3 — Motor Nativo C++ como Sidecar (relatório)
 
-Status: **em andamento** (tarefas 1 a 7 feitas; macOS/Linux pendentes).
+Status: **gate parcial** (tarefas 1 a 8 registradas; responsividade e macOS/Linux pendentes).
 Última atualização: 2026-12-15.
 Protótipo: `spikes/f0-3-motor-nativo-cpp/` (casca Tauri isolada) + `native/` (motor C++).
 
@@ -117,8 +117,10 @@ correção clara (Worker) a validar. Recomendação: **o sidecar nativo é viáv
 antes de fechar o ADR do motor nativo, concluir: (a) leitura do `ArrayBuffer` em
 Worker + remedição, (b) build de release, (c) macOS e Linux.
 
-ADR do motor nativo: **a criar** (não há ADR numerado para o motor nativo em
-`docs/adr/` ainda; o ADR-0002 é do motor gráfico).
+ADR do motor nativo: **aceito condicionalmente** em
+`docs/adr/0003-motor-nativo-cpp.md`. O aceite final depende da correção com
+Web Worker + build de release e das medições em macOS (WKWebView) e Linux
+(WebKitGTK).
 
 ## 8. Como reproduzir
 
@@ -134,3 +136,14 @@ pnpm install
 $env:PLOTFAST_AUTOBENCH='1'; pnpm exec tauri dev
 # a janela WebView2 roda o benchmark e grava bench/webview2.json
 ```
+
+## 9. Verificação da Tarefa 8 (2026-12-15)
+
+- `cmake --build native/build` — passou; Ninja informou que não havia trabalho pendente.
+- `ctest --test-dir native/build --output-on-failure` — passou: 3/3 (`generator`, `versions`, `frame`).
+- `cargo fmt --check` — exit 0; emitiu aviso do Cargo ao canonicalizar `C:\Users\CynthiaLopes`.
+- `cargo clippy --locked` — passou, sem diagnósticos de lint.
+- `cargo test` — passou: 7 testes aprovados, nenhum falhou.
+- `pnpm exec tsc --noEmit` — passou.
+- `pnpm exec vite build` — passou.
+- Esforço total em horas não medido; não foi estimado retroativamente.
