@@ -31,6 +31,18 @@ de 1 bloco. Medido no Windows (release, 200,1 MB): **open→árvore mediana 223 
 (dos quais a árvore em si é ~0,9 ms; o `integrity_check` domina), leitura lazy de
 1 bloco de 256 KiB em ~0,3 ms.
 
+## Medir salvamento incremental (Tarefa 5)
+
+```sh
+# a partir de src-tauri/ (gera um projeto de ~200 MB se não existir)
+cargo run --release --bin save_bench -- caminho/projeto.plotfast [n_alteracoes]
+```
+
+Cada alteração é uma transação pequena (novo step + figure + history com
+inverso). Medido no Windows (release, 200,1 MB, 200 alterações): commit **mediana
+0,16 ms**, `-wal` ~20 KiB/alteração, checkpoint TRUNCATE ~4 ms. Reescrever o
+arquivo inteiro custaria ~123 ms (**~780×** o commit incremental).
+
 ## Estado (Tarefa 2 — scaffold)
 
 - Frontend React + Vite + TypeScript mínimo (`src/`), com um botão que testa a

@@ -1,6 +1,6 @@
 # Spike F0-4 — Projeto `.plotfast` (SQLite) de 200 MB (relatório)
 
-Status: **em andamento** (Tarefas 1–4 concluídas; Tarefas 5–9 pendentes).
+Status: **em andamento** (Tarefas 1–5 concluídas; Tarefas 6–9 pendentes).
 Última atualização: 2026-12-15.
 Protótipo: `spikes/f0-4-sqlite-200mb/` (casca Tauri isolada).
 Spec: `.kiro/specs/f0-4-sqlite-200mb/`.
@@ -14,7 +14,7 @@ incremental (WAL) e se recupera após fechamento à força (Seções 4 e 5 do pl
 | --- | --- | --- | --- |
 | 1 | `.plotfast` ~200 MB reprodutível, `application_id`/`user_version`, BLOB em blocos | semente fixa | **OK** (200,1 MB; SHA-256 reprodutível) |
 | 2 | Abertura rápida (open → árvore só metadados, sem materializar BLOB) | ordem de ~1 s | **OK** (mediana 223 ms; árvore 0,9 ms) |
-| 3 | Salvamento incremental em WAL (regrava só páginas afetadas) | commit em ~ms | pendente (Tarefa 5) |
+| 3 | Salvamento incremental em WAL (regrava só páginas afetadas) | commit em ~ms | **OK** (mediana 0,16 ms; 780× menos que reescrever) |
 | 4 | Recuperação após kill (integrity_check ok, sem transação pela metade) | ≥N quedas | pendente (Tarefa 6) |
 | 5 | Desfazer/refazer sobrevivem a reabrir | coerente | pendente (Tarefa 6) |
 | 6 | BLOB em blocos + decisão de compressão | com números | pendente (Tarefa 7) |
@@ -208,3 +208,47 @@ reavaliar (abertura vs. integridade) e para a decisão final.
 `cargo clippy --all-targets` sem avisos; `cargo fmt --check` exit 0; `cargo deny
 … check` exit 0; `pnpm run build` (tsc+vite) exit 0; `cargo build --all-targets`
 sem avisos. Só Windows nesta sessão (WebView2 e macOS/Linux = Tarefas 8/9).
+
+## 6. Tarefa 5 — Salvamento incremental em WAL — CONCLUÍDA
+
+### Entregue
+- `src-tauri/src/save.rs`:
+  - `apply_change(conn, dataset_id, n)`: uma **transação única** que insere um
+    `step`, uma `figure` e uma linha de `history` com **comando e inverso**
+    (reversibilidade, AGENTS.md §3); `commit`. Parâmetros, não arrays
+    (processamento não destrutivo, Seção 5).
+  - `checkpoint_truncate(conn)`: `wal_checkpoint_v2(TRUNCATE)` — devolve as
+    frames ao arquivo e **zera** o `-wal`. Política: em pontos lógicos
+    (ex.: ao fechar), não a cada alteração.
+- `src-tauri/src/lib.rs`: comandos `apply_change` (devolve ids + `commit_ms`) e
+  `checkpoint`. Ponte `projectHost.ts` atualizada.
+- Feature `wal` adicionada ao `rusqlite` (só expõe `wal_checkpoint_v2`; nenhuma
+  crate nova — `cargo deny` segue limpo).
+- `src-tauri/src/bin/save_bench.rs`: medição sem GUI.
+
+### Medido (Windows, build release, arquivo de 200,1 MB, 200 alterações)
+- **Commit incremental (por alteração):** min 0,102 ms | **mediana 0,158 ms** |
+  max 8,26 ms. **Independente dos 200 MB** — o custo é o das poucas páginas
+  tocadas, não do arquivo inteiro.
+- **Crescimento do `-wal`:** 0 → **~4,05 MiB** após 200 alterações
+  (~20 KiB/alteração).
+- **Checkpoint TRUNCATE:** **3,98 ms**; `-wal` volta a **0 KiB**. (O retorno
+  `frames log=0` indica que o `wal_autocheckpoint` padrão já havia esvaziado o
+  log antes do checkpoint manual; o TRUNCATE então só encolhe o arquivo
+  `-wal` — comportamento esperado.)
+- **Referência — reescrever o arquivo inteiro:** copiar os 200,1 MB leva
+  **123 ms**, **~780×** o commit incremental mediano. É a evidência de que o
+  salvamento **não** reescreve o projeto a cada alteração.
+
+### Durabilidade
+Teste `change_is_durable_across_reopen`: uma alteração confirmada (sem checkpoint
+manual) **sobrevive** a fechar e reabrir a conexão — base do "salvamento
+contínuo" (Seção 5). A durabilidade após **kill** (fechamento à força) é a
+Tarefa 6.
+
+### Verificação
+`cargo test` → **12/12** (3 novos: `apply_change_inserts_step_figure_history`,
+`change_is_durable_across_reopen`, `checkpoint_truncate_shrinks_wal`). `cargo
+clippy --all-targets` sem avisos; `cargo fmt --check` exit 0; `cargo deny …
+check` exit 0; `cargo build --all-targets` sem avisos; `pnpm run build` exit 0.
+Só Windows (WebView2/macOS/Linux = Tarefas 8/9).

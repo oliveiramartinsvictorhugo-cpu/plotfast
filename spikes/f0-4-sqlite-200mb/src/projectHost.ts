@@ -37,6 +37,14 @@ export interface OpenResult {
   openMs: number;
 }
 
+export interface ChangeResult {
+  stepId: string;
+  figureId: string;
+  historySeq: number;
+  /** Tempo de commit da alteração incremental, em ms. */
+  commitMs: number;
+}
+
 /** Ponte fina para o núcleo Rust. Uma instância por aplicação. */
 export const PlotFastHost = {
   /** Teste de ponte: deve devolver "pong". */
@@ -63,9 +71,17 @@ export const PlotFastHost = {
     return invoke<Uint8Array>("read_chunk", { path, datasetId, chunkIndex });
   },
 
-  /** Alteração pequena em transação (salvamento incremental). Tarefa 5. */
-  applyChange(path: string): Promise<void> {
-    return invoke<void>("apply_change", { path });
+  /**
+   * Aplica uma alteração pequena (novo step + figure + history com inverso) em
+   * transação única (WAL); devolve os ids inseridos e o tempo de commit (ms).
+   */
+  applyChange(path: string, datasetId: string, n: number): Promise<ChangeResult> {
+    return invoke<ChangeResult>("apply_change", { path, datasetId, n });
+  },
+
+  /** Checkpoint TRUNCATE do WAL. Devolve [frames_no_log, frames_aplicadas]. */
+  checkpoint(path: string): Promise<[number, number]> {
+    return invoke<[number, number]>("checkpoint", { path });
   },
 
   /** Reabre após kill e relata o que foi recuperado. Tarefa 6. */
