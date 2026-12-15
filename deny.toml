@@ -1,0 +1,57 @@
+# cargo-deny — verificação de dependências Rust (Seção 19 do plano).
+# Quatro verificações: licenses, bans, advisories, sources.
+# Mudar as listas de licença ou de pacotes proibidos exige um ADR (Seção 20).
+
+[graph]
+# Alvos checados. Ampliar conforme os três SOs da matriz de CI entrarem.
+all-features = true
+
+[licenses]
+# No esquema atual do cargo-deny, tudo é negado a menos que explicitamente
+# permitido aqui. Lista inicial da Seção 19: permissivas conhecidas.
+# MPL-2.0 e LGPL são revisadas caso a caso (fora da lista até haver ADR);
+# GPL/AGPL e licenças não comerciais ficam NEGADAS por omissão.
+confidence-threshold = 0.9
+allow = [
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "MIT",
+  "MIT-0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "CC0-1.0",
+]
+# Avisa se uma licença permitida acima não for usada por nenhuma dependência,
+# para a lista não acumular entradas mortas.
+unused-allowed-license = "warn"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Pacotes proibidos nomeados no plano (oráculos de licença restritiva e afins).
+# Entram aqui para falhar o build se aparecerem no grafo de dependências Rust.
+# A lista equivalente para o JS vive num script próprio (tools/, a escrever).
+deny = [
+  { name = "ccfit2", reason = "oráculo de estudo/teste; nunca empacotado (Seção 19)" },
+  { name = "xrayutilities", reason = "licença restritiva; só referência (Seção 19)" },
+  { name = "xylib", reason = "licença restritiva; só referência (Seção 19)" },
+  { name = "brukeropusreader", reason = "licença restritiva; só referência (Seção 19)" },
+  { name = "jcampconverter", reason = "licença restritiva; só referência (Seção 19)" },
+]
+
+[advisories]
+# Avisos de vulnerabilidade da RustSec. Bloqueia o lançamento quando atinge o
+# que é empacotado (Seção 19). `yanked` como aviso por ora.
+yanked = "warn"
+ignore = []
+
+[sources]
+# Só o registro oficial do crates.io; git e registros desconhecidos são negados.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

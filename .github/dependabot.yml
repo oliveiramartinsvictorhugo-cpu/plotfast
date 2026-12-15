@@ -1,0 +1,30 @@
+version: 2
+updates:
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "chore(deps)"
+  - package-ecosystem: "npm" # o pnpm entra por este ecossistema
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "chore(deps)"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "chore(deps)"
+# A conferir no spike 5: tratamento dos workspaces do monorepo (talvez
+# `directories` com /apps/*, /packages/*); atualização das Actions fixadas por
+# SHA; e se a espera padrão de 3 dias do Dependabot continua valendo.
+# C++ (Ceres/Eigen) fica fora: versão fixa, só muda por PR com ADR.
