@@ -6,9 +6,8 @@
 # habilite-os quando os pacotes correspondentes existirem.
 #
 # Segurança (Seção 20): permissões mínimas no topo; Actions fixadas por SHA
-# completo. Os SHAs abaixo são PLACEHOLDERS — troque <SHA-...> pelo commit real
-# da versão indicada no comentário (o Dependabot passa a mantê-los). A conferir
-# no repositório de ensaio do spike 5.
+# completo. As referências abaixo estão fixadas nos SHAs oficiais dos commits
+# indicados nos comentários; mantenha-as atualizadas via Dependabot/spike 5.
 
 name: static
 
@@ -29,21 +28,22 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout
-        uses: actions/checkout@<SHA-checkout> # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Marcador de esqueleto (pré-Q0)
         run: echo "static — esqueleto. Habilite os passos quando o código existir."
 
       # - name: Setup pnpm
-      #   uses: pnpm/action-setup@<SHA-pnpm> # v4
+      #   uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
       # - name: Setup Node
-      #   uses: actions/setup-node@<SHA-node> # v4
+      #   uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
       #   with:
       #     node-version: 22
       #     cache: pnpm
       # - name: Rust toolchain
-      #   uses: dtolnay/rust-toolchain@<SHA-rust> # stable
+      #   uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
       #   with:
+      #     toolchain: stable
       #     components: rustfmt, clippy
 
       - name: Lint e tipos (JS)

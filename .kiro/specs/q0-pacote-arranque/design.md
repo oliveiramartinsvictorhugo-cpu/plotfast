@@ -4,8 +4,10 @@
 - **Copiar do plano, não inventar.** Os arquivos vêm dos rascunhos do Apêndice C
   e das Seções 19–20. Onde o plano diz "a conferir", o arquivo mantém a nota e
   um placeholder, em vez de fixar um valor não verificado.
-- **Placeholders entre `<` e `>`.** `<org>`, `<repo>` (= `plotfast`), autores,
-  ORCID e SHAs de Actions ficam como marcadores para o usuário/CI preencher.
+- **Placeholders entre `<` e `>`.** `<org>`, `<repo>` (= `plotfast`) e dados de
+  autores/ORCID ficam como marcadores para o usuário preencher antes da abertura
+  pública. Actions ficam fixadas em SHAs oficiais completos, conferidos nas
+  respectivas releases.
 - **Esqueleto honesto.** As pastas do monorepo entram com um `README.md` cada
   (o Git não versiona diretório vazio); nenhum código de produção é escrito.
 - **Segurança por padrão na CI.** `permissions: contents: read` no topo,
@@ -62,11 +64,9 @@ workflows (`static`, `core`, `ui`, `native`). `figures` depende do rasterizador
 nativo fixado (Spike F0-1/5) e fica para depois.
 
 ### Fixação de Actions por SHA
-O plano exige SHA completo. Como não tenho como verificar os SHAs oficiais deste
-ambiente sem rede confiável, uso o padrão `owner/action@<SHA>  # vX.Y.Z` com um
-placeholder de SHA e a tag legível em comentário, e registro isso como "a
-conferir" no README do pacote. Assim a convenção fica correta e o Dependabot
-(configurado) passa a manter os SHAs.
+O plano exige SHA completo. Os workflows fixam as Actions em commits oficiais
+verificados nas releases e mantêm a tag legível em comentário. O Dependabot
+(configurado) acompanha atualizações dessas dependências.
 
 ### CODEOWNERS
 Cópia fiel do Apêndice C: `@<org>/maintainers` como dono único; cobre
@@ -81,9 +81,10 @@ não comerciais; `bans` com os pacotes proibidos nomeados no plano
 e `sources` restritos ao crates.io oficial.
 
 ### CITATION.cff
-Esquema 1.2.0. `authors` é obrigatório, então entra um autor-modelo com
-placeholders; `license: Apache-2.0`; `version`/`date-released` como placeholders
-(a CI confere contra o app na Fase 1).
+Rascunho do esquema 1.2.0. `authors` entra com um autor-modelo e placeholders,
+que o mantenedor substitui junto do ORCID antes da abertura pública. `license:
+Apache-2.0`; `version` e `date-released` ficam omitidos até existir uma release
+(a CI confere os valores contra o app na Fase 1).
 
 ## Verificação
 - Validar YAML de cada workflow, `dependabot.yml` e `CITATION.cff` com um parser.
