@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { startJob } from "./jobClient";
+import { startJob, cancelJob, JobCancelled } from "./jobClient";
 
-// Tarefa 5: gera 1.000.000 de pontos no sidecar e recebe o ArrayBuffer no
-// webview (sem JSON), com progresso. Uma animação de referência por
-// requestAnimationFrame roda o tempo todo e registra "frames longos" — se a UI
-// travasse durante a geração/transferência, apareceriam gaps grandes aqui.
+// Tarefas 5-6: gera 1.000.000 de pontos no sidecar e recebe o ArrayBuffer no
+// webview (sem JSON), com progresso e CANCELAMENTO. Uma animação de referência
+// por requestAnimationFrame roda o tempo todo e registra "frames longos" — se a
+// UI travasse durante a geração/transferência, apareceriam gaps grandes aqui.
 
 const N_POINTS = 1_000_000;
 // Acima deste gap (ms) entre quadros, contamos como "frame longo" (~3 quadros
@@ -18,6 +18,11 @@ export default function App() {
   const [result, setResult] = useState<string | null>(null);
   const [longFrames, setLongFrames] = useState(0);
   const [maxGap, setMaxGap] = useState(0);
+  const [cancelMs, setCancelMs] = useState<number | null>(null);
+
+  // jobId corrente e marca de tempo do clique em cancelar (mede clique → idle).
+  const currentJob = useRef<string | null>(null);
+  const cancelClickedAt = useRef<number | null>(null);
 
   // --- animação de referência (detector de travamento da UI) ---
   const spinnerRef = useRef<HTMLSpanElement>(null);
@@ -47,10 +52,13 @@ export default function App() {
     setBusy(true);
     setResult(null);
     setProgress(0);
+    setCancelMs(null);
     setStatus("iniciando…");
     rafStats.current = { long: 0, maxGap: 0 };
+    cancelClickedAt.current = null;
 
     const jobId = crypto.randomUUID();
+    currentJob.current = jobId;
     const seed = 42;
     const t0 = performance.now();
     try {
@@ -59,7 +67,6 @@ export default function App() {
         onProgress: (p, t) => setProgress(t > 0 ? p / t : 0),
       });
       const dt = performance.now() - t0;
-      // Amostra de sanidade: primeiro e último ponto do ArrayBuffer.
       const first = r.points[0];
       const lastPt = r.points[r.points.length - 1];
       setResult(
@@ -70,12 +77,32 @@ export default function App() {
       );
       setStatus("concluído");
     } catch (e) {
-      setStatus(`erro: ${String(e)}`);
+      if (e instanceof JobCancelled) {
+        // Mede a latência real do cancelamento: do clique até voltar ao idle.
+        if (cancelClickedAt.current != null) {
+          setCancelMs(performance.now() - cancelClickedAt.current);
+        }
+        setStatus("cancelado");
+      } else {
+        setStatus(`erro: ${String(e)}`);
+      }
     } finally {
+      currentJob.current = null;
       setLongFrames(rafStats.current.long);
       setMaxGap(rafStats.current.maxGap);
-      setProgress(1);
       setBusy(false);
+    }
+  }
+
+  async function handleCancel() {
+    const jobId = currentJob.current;
+    if (!jobId) return;
+    cancelClickedAt.current = performance.now();
+    setStatus("cancelando…");
+    try {
+      await cancelJob(jobId);
+    } catch (e) {
+      setStatus(`erro ao cancelar: ${String(e)}`);
     }
   }
 
@@ -90,9 +117,14 @@ export default function App() {
       <p className="sub">Motor nativo C++ como sidecar — 1M de pontos em ArrayBuffer</p>
 
       <section className="panel">
-        <button type="button" onClick={handleGenerate} disabled={busy}>
-          {busy ? "Gerando…" : "Gerar 1.000.000 de pontos"}
-        </button>
+        <div className="buttons">
+          <button type="button" onClick={handleGenerate} disabled={busy}>
+            {busy ? "Gerando…" : "Gerar 1.000.000 de pontos"}
+          </button>
+          <button type="button" onClick={handleCancel} disabled={!busy} className="cancel">
+            Cancelar
+          </button>
+        </div>
 
         <div className="bar" aria-hidden>
           <div className="bar-fill" style={{ width: `${(progress * 100).toFixed(1)}%` }} />
@@ -102,22 +134,17 @@ export default function App() {
           Estado: <strong>{status}</strong>
         </p>
         {result && <p className="result">{result}</p>}
+        {cancelMs != null && (
+          <p className="metric">
+            Cancelamento (clique → idle): <strong>{cancelMs.toFixed(0)} ms</strong>{" "}
+            {cancelMs < 1000 ? "✓ < 1 s" : "✗ ≥ 1 s"}
+          </p>
+        )}
 
         <p className="metric">
           UI durante a operação — frames longos (&gt;{LONG_FRAME_MS}ms):{" "}
-          <strong>{longFrames}</strong>; maior gap:{" "}
-          <strong>{maxGap.toFixed(0)}ms</strong>
+          <strong>{longFrames}</strong>; maior gap: <strong>{maxGap.toFixed(0)}ms</strong>
         </p>
-      </section>
-
-      <section className="todo">
-        <h2>Próxima tarefa</h2>
-        <ul>
-          <li>
-            <strong>Tarefa 6:</strong> botão cancelar → <code>child.kill()</code>,
-            voltar ao idle em menos de 1 s; resultado cancelado nunca publicado.
-          </li>
-        </ul>
       </section>
     </main>
   );

@@ -14,7 +14,17 @@ export type JobStatus =
     }
   | { event: "progress"; data: { jobId: string; produced: number; total: number } }
   | { event: "finished"; data: { jobId: string; nPoints: number; checksum: string } }
+  | { event: "cancelled"; data: { jobId: string } }
   | { event: "error"; data: { jobId: string; message: string } };
+
+/// Erro-sentinela: o job foi cancelado (não é falha real). A UI distingue isto
+/// de um erro para não mostrar mensagem de erro ao cancelar.
+export class JobCancelled extends Error {
+  constructor(public jobId: string) {
+    super("job cancelado");
+    this.name = "JobCancelled";
+  }
+}
 
 export interface JobCallbacks {
   onStarted?: (nPoints: number, byteCount: number) => void;
@@ -73,6 +83,12 @@ export async function startJob(
         case "progress":
           cb.onProgress?.(msg.data.produced, msg.data.total);
           break;
+        case "cancelled":
+          // Descarta os blocos recebidos: resultado cancelado nunca é publicado.
+          chunks.length = 0;
+          received = 0;
+          reject(new JobCancelled(msg.data.jobId));
+          break;
         case "error":
           reject(new Error(msg.data.message));
           break;
@@ -112,4 +128,11 @@ export async function startJob(
 
     invoke("start_job", { jobId, nPoints, seed, onData, onStatus }).catch(reject);
   });
+}
+
+/// Cancela um job: o Rust encerra o processo sidecar (`child.kill()`) e emite o
+/// status `cancelled`, que faz a promise de `startJob` rejeitar com
+/// `JobCancelled`. Idempotente se o job já terminou.
+export async function cancelJob(jobId: string): Promise<void> {
+  await invoke("cancel_job", { jobId });
 }

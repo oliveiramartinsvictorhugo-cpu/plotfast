@@ -10,10 +10,14 @@
 //! `tauri::async_runtime::spawn`, e o payload é enviado em blocos à medida que
 //! chega do stdout (streaming), então o webview continua respondendo.
 //!
-//! Tarefa 6 (cancelamento) usará o `CommandChild` guardado em `JobRegistry`.
+//! Tarefa 6: `cancel_job` marca uma flag por `jobId` e encerra o processo com
+//! `child.kill()`. A flag faz o loop de leitura descartar qualquer `chunk`/
+//! `status` que chegue depois e nunca publicar `Finished` de um job cancelado
+//! (resultado de tarefa cancelada nunca é publicado, Seção 4). Alvo: < 1 s.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
@@ -26,11 +30,18 @@ const FRAME_MAGIC: [u8; 4] = *b"PFS1";
 const FRAME_VERSION: u32 = 1;
 const FRAME_HEADER_BYTES: usize = 32;
 
-/// Registro dos processos sidecar vivos, por `jobId`. A Tarefa 6 usa isto para
-/// `child.kill()`. Guardado como estado gerenciado do Tauri.
+/// Estado de um job vivo: o processo sidecar e uma flag de cancelamento
+/// compartilhada com o loop de leitura.
+struct JobEntry {
+    child: CommandChild,
+    cancelled: Arc<AtomicBool>,
+}
+
+/// Registro dos jobs vivos, por `jobId`. `cancel_job` usa isto para
+/// `child.kill()` e para marcar o job como cancelado. Estado gerenciado do Tauri.
 #[derive(Default)]
 pub struct JobRegistry {
-    children: Mutex<HashMap<String, CommandChild>>,
+    jobs: Mutex<HashMap<String, JobEntry>>,
 }
 
 /// Mensagens de status/progresso enviadas ao frontend por um canal JSON
@@ -57,6 +68,8 @@ enum JobStatus {
         n_points: u64,
         checksum: String,
     },
+    /// Job cancelado: o processo foi encerrado e nenhum resultado é publicado.
+    Cancelled { job_id: String },
     /// Falha (sidecar, parsing do frame ou validação).
     Error { job_id: String, message: String },
 }
@@ -254,23 +267,41 @@ async fn start_job(
         .spawn()
         .map_err(|e| format!("falha ao spawnar o sidecar: {e}"))?;
 
-    // Guarda o filho para o cancelamento (Tarefa 6).
-    registry
-        .children
-        .lock()
-        .unwrap()
-        .insert(job_id.clone(), child);
+    // Flag de cancelamento compartilhada com o loop de leitura. `cancel_job`
+    // seta isto antes (ou junto de) `child.kill()`; o loop para de repassar
+    // dados/status e nunca publica `Finished` de um job cancelado.
+    let cancelled = Arc::new(AtomicBool::new(false));
+
+    registry.jobs.lock().unwrap().insert(
+        job_id.clone(),
+        JobEntry {
+            child,
+            cancelled: cancelled.clone(),
+        },
+    );
 
     let app_handle = app.clone();
     tauri::async_runtime::spawn(async move {
         let mut reader = FrameReader::new();
 
         while let Some(event) = rx.recv().await {
+            // Resultado de job cancelado nunca é publicado: assim que a flag
+            // está marcada, paramos de repassar qualquer coisa à UI.
+            if cancelled.load(Ordering::SeqCst) {
+                break;
+            }
+
             match event {
                 CommandEvent::Stdout(bytes) => match reader.push(&bytes) {
                     Ok(parts) => {
                         let mut send_failed = false;
                         for part in parts {
+                            // Rechecagem: o cancelamento pode chegar no meio dos
+                            // blocos de um mesmo evento.
+                            if cancelled.load(Ordering::SeqCst) {
+                                send_failed = true;
+                                break;
+                            }
                             match part {
                                 FramePart::HeaderReady {
                                     n_points,
@@ -294,7 +325,7 @@ async fn start_job(
                             }
                         }
                         if send_failed {
-                            break; // webview sumiu; nada a publicar
+                            break; // webview sumiu ou job cancelado
                         }
                     }
                     Err(e) => {
@@ -312,6 +343,11 @@ async fn start_job(
                     }
                 }
                 CommandEvent::Terminated(payload) => {
+                    // Se foi cancelado, não publica nem Finished nem Error de
+                    // frame: o cancelamento é o resultado.
+                    if cancelled.load(Ordering::SeqCst) {
+                        break;
+                    }
                     // Confere integridade do que chegou (fronteira de confiança).
                     match reader.verify() {
                         Some((ok_count, ok_sum, h)) => {
@@ -348,13 +384,50 @@ async fn start_job(
             }
         }
 
+        // Se o job foi cancelado, publica exatamente um `Cancelled` (a UI
+        // encerra o estado "ocupado"). Isso cobre todos os caminhos de `break`
+        // acima que viram a flag ligada, sem publicar nenhum dado do job.
+        if cancelled.load(Ordering::SeqCst) {
+            let _ = on_status.send(JobStatus::Cancelled {
+                job_id: job_id.clone(),
+            });
+        }
+
         // Limpa o registro: o processo acabou (sucesso, erro ou kill).
         if let Some(reg) = app_handle.try_state::<JobRegistry>() {
-            reg.children.lock().unwrap().remove(&job_id);
+            reg.jobs.lock().unwrap().remove(&job_id);
         }
     });
 
     Ok(())
+}
+
+/// Cancela um job: marca a flag (para o loop descartar o que chegar) e encerra
+/// o processo sidecar com `child.kill()`. Como `kill()` consome o filho e
+/// espera o processo sair, roda num thread bloqueante para `cancel_job`
+/// retornar sem travar o runtime. Alvo: idle em < 1 s (Seção 4).
+#[tauri::command]
+async fn cancel_job(registry: State<'_, JobRegistry>, job_id: String) -> Result<(), String> {
+    // Remove e pega a posse do filho (kill consome `self`). Marca cancelado
+    // ANTES, para o loop nunca publicar resultado deste job.
+    let entry = {
+        let mut jobs = registry.jobs.lock().unwrap();
+        jobs.remove(&job_id)
+    };
+
+    match entry {
+        Some(entry) => {
+            entry.cancelled.store(true, Ordering::SeqCst);
+            // kill() faz send_kill + wait; isola num thread bloqueante.
+            tauri::async_runtime::spawn_blocking(move || entry.child.kill())
+                .await
+                .map_err(|e| format!("falha ao aguardar o kill: {e}"))?
+                .map_err(|e| format!("falha ao encerrar o sidecar: {e}"))?;
+            Ok(())
+        }
+        // Job já terminou/limpou: cancelar é no-op idempotente.
+        None => Ok(()),
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -362,7 +435,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .manage(JobRegistry::default())
-        .invoke_handler(tauri::generate_handler![start_job])
+        .invoke_handler(tauri::generate_handler![start_job, cancel_job])
         .run(tauri::generate_context!())
         .expect("erro ao executar a aplicação Tauri");
 }
