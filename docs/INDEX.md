@@ -53,5 +53,7 @@ Os documentos originais de planejamento somam ~8.145 linhas em Markdown. Use as 
 
 ## 3. Protótipo Legado e Mockups Visuais
 - **Protótipo HTML congelado:** `plotfast-html/PlotFast.html` (16.814 linhas). Consulte [docs/memory/legacy-html-notes.md](./memory/legacy-html-notes.md) antes de buscar código dentro dele.
-- **Mockups visuais:** PNGs de referência rápida e protótipos `.dc.html` em `planejamento/mockup_visual/telas_individuais/` (`Início`, `Primeiro uso escolha dos módulos`, `Magnetismo DC · claro/escuro`, `RMN · claro/escuro`, `Sistema visual`).
-- **Formatos arquivados (não indexar):** Cópias `.html` e `.txt` dos planos ficam em `planejamento/plano_escrito/formatos_alternativos/` e são ignoradas por `.kiroignore` e `.ignore`.
+- **Mockups visuais (atualizados em 15/12/2026):** PNGs de referência rápida e protótipos `.dc.html` em `planejamento/mockup_visual/telas_individuais/`:
+  - Telas gerais e módulos: `Início`, `Primeiro uso escolha dos módulos`, `Magnetismo DC · claro/escuro`, `RMN · claro/escuro`, `Sistema visual`.
+  - **Novas telas do motor gráfico (Seção 26):** `DRX · figura com quebra de eixo`, `Como criar a quebra de eixo` e `Personalizar barra do gráfico` (referência visual obrigatória para a **Fase 1** — não expandir o escopo do Spike 1 por causa delas).
+- **Formatos arquivados (não indexar):** Cópias `.html`, `.txt` e o snapshot redundante `novo_planejamento_2026-12-15/` ficam em `planejamento/plano_escrito/formatos_alternativos/` e são ignoradas por `.kiroignore` e `.ignore`.

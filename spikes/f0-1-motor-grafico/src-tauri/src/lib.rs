@@ -84,10 +84,45 @@ fn export_png(svg: String, scale: Option<f32>) -> Result<PngExport, String> {
     })
 }
 
+/// Grava o JSON do benchmark (medido no WebView2) em `bench/<name>.json`,
+/// na raiz do spike. Usado pela tarefa 6 para persistir medições reais.
+#[tauri::command]
+fn save_bench(name: String, json: String) -> Result<String, String> {
+    // Sanitiza o nome (evita path traversal): só letras, dígitos, '-' e '_'.
+    let safe: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if safe.is_empty() {
+        return Err("nome de arquivo inválido".into());
+    }
+
+    // A raiz do spike é o diretório-pai de `src-tauri` (CARGO_MANIFEST_DIR).
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let spike_root = manifest.parent().unwrap_or(manifest);
+    let dir = spike_root.join("bench");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("criar bench/: {e}"))?;
+    let path = dir.join(format!("{safe}.json"));
+    std::fs::write(&path, json).map_err(|e| format!("gravar {path:?}: {e}"))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Modo de medição (tarefa 6): o frontend pergunta se deve rodar o benchmark
+/// automático. Ligado pela variável de ambiente `PLOTFAST_AUTOBENCH`, sem
+/// depender de query/hash na URL (que o dev server pode não preservar).
+#[tauri::command]
+fn bench_requested() -> bool {
+    std::env::var("PLOTFAST_AUTOBENCH").is_ok()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![export_png])
+        .invoke_handler(tauri::generate_handler![
+            export_png,
+            save_bench,
+            bench_requested
+        ])
         .run(tauri::generate_context!())
         .expect("erro ao executar a aplicação Tauri");
 }

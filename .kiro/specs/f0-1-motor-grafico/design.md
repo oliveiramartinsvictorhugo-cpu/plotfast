@@ -1,7 +1,8 @@
 # Design — Spike 1 (`F0-1`): Protótipo do Motor Gráfico Próprio
 
-## Escopo do Protótipo
-Este spike é um **experimento isolado de viabilidade** (teto de esforço: até 3 semanas focadas). Não implementa ainda persistência `.plotfast`, barra de ferramentas completa nem módulos científicos.
+## Escopo do Experimento / Aviso (15/12/2026)
+Este spike é um **experimento isolado de viabilidade** (teto de esforço: até 3 semanas focadas). Não implementa ainda persistência `.plotfast`, barra de ferramentas completa (*hotbar*) nem o modal de personalização mostrados nos mockups de 15/12/2026 (`Personalizar barra do gráfico.png` e `Como criar a quebra de eixo.png`).
+As Tarefas 1–4 já concluídas estão alinhadas ao novo mockup `DRX · figura com quebra de eixo.png` e **não precisam ser refeitas**; siga normalmente para as Tarefas 5–7.
 
 ## Arquitetura do Experimento
 1. **Casca Tauri 2 mínima:**

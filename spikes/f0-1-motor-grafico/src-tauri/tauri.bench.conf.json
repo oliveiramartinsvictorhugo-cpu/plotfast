@@ -1,0 +1,12 @@
+{
+  "app": {
+    "windows": [
+      {
+        "title": "PlotFast — Spike F0-1 (benchmark WebView2)",
+        "width": 1100,
+        "height": 760,
+        "resizable": true
+      }
+    ]
+  }
+}

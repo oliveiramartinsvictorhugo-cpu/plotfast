@@ -138,9 +138,29 @@ etc. por fallback. A fonte **Arimo** é SIL OFL.
 Geração de PDF nativa (com fonte embutida) fica para a Fase 1; no spike o botão
 "PDF" baixa o SVG-fonte como placeholder.
 
+## Benchmark no WebView2 (tarefa 6)
+
+O `CanvasPlot` tem um benchmark scriptado (zoom/pan automático sobre 200 mil
+pontos em 3 curvas) que mede fps / quadro p95 / decimação DENTRO do WebView2 e
+grava o resultado em `bench/webview2.json` via o comando Rust `save_bench`.
+
+```bash
+# roda o benchmark automaticamente ao abrir a janela
+$env:PLOTFAST_AUTOBENCH='1'; pnpm exec tauri dev --config src-tauri/tauri.bench.conf.json
+```
+
+Sem a variável, use o botão "Benchmark (600 quadros)" na UI. Resultados medidos
+e ambiente ficam em `docs/spikes/F0-1-motor-grafico.md`; dados brutos em
+`bench/`.
+
+> StrictMode está DESLIGADO (`src/main.tsx`): o monta/desmonta duplo do dev
+> destacava (transferia) os `ArrayBuffer` das curvas na 1ª instância do
+> decimador, deixando a 2ª sem dados.
+
 ## Estado das tarefas
 
-Ver `.kiro/specs/f0-1-motor-grafico/tasks.md`. Cobertas: **tarefas 1 a 5**
+Ver `.kiro/specs/f0-1-motor-grafico/tasks.md`. Cobertas: **tarefas 1 a 6**
 (inicialização; `SceneModel` + quebra de eixo + `id`s prefixados; decimação
-min/max + Canvas 2D; texto científico com Arimo; exportação SVG/PNG via resvg).
-Faltam a medição real nos webviews (**tarefa 6**) e a revisão/ADR (**tarefa 7**).
+min/max + Canvas 2D; texto científico com Arimo; exportação SVG/PNG via resvg;
+medição no WebView2). Falta a revisão/ADR (**tarefa 7**); lacunas conhecidas:
+PDF nativo e medição em macOS/Linux.

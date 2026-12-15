@@ -1,0 +1,16 @@
+{
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+  "totalPoints": 200001,
+  "curves": 3,
+  "columns": 700,
+  "frames": 599,
+  "durationMs": 10077.7,
+  "fps": 59.44,
+  "frameMeanMs": 16.82,
+  "frameP95Ms": 19.2,
+  "frameMaxMs": 30.4,
+  "decimateMeanMs": 0.62,
+  "decimateP95Ms": 1.2,
+  "decimateMaxMs": 1.8,
+  "timestamp": "2026-12-15T14:17:30.040Z"
+}
