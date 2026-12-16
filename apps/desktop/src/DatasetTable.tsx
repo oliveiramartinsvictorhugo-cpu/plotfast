@@ -1,6 +1,7 @@
 import { DataEditor, GridCellKind, type GridCell, type GridColumn, type Item, type Rectangle } from "@glideapps/glide-data-grid";
-import { decodeDatasetChunk, type DatasetCellEdit, type DatasetColumn, type HistoryState, type MeasurementNode, type PlotFastHost, type ProjectHandle } from "@plotfast/core";
+import { decodeDatasetChunk, FORMULA_NAN_SENTINEL, type DatasetCellEdit, type DatasetColumn, type HistoryState, type MeasurementNode, type PlotFastHost, type ProjectHandle } from "@plotfast/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormulaColumnEditor } from "./FormulaColumnEditor.js";
 
 interface Props {
   host: PlotFastHost;
@@ -80,9 +81,12 @@ export function DatasetTable({ host, handle, readOnly, measurements, onHistory, 
     const location = locate(row); if (location === null) return null;
     const column = columns[columnIndex]; if (column === undefined) return null;
     const key = cellKey(location.chunk, location.row, column.id);
-    if (edits.current.has(key)) return edits.current.get(key) ?? null;
+    if (edits.current.has(key)) { const edit = edits.current.get(key) ?? null; return edit === FORMULA_NAN_SENTINEL ? null : edit; }
     return chunks.current.get(location.chunk)?.columns[columnIndex]?.[location.row] ?? null;
   }, [columns, locate, revision]);
+  const formulaEditValue = useCallback((row: number, columnId: string): string | null => {
+    const location = locate(row); return location === null ? null : edits.current.get(cellKey(location.chunk, location.row, columnId)) ?? null;
+  }, [locate, revision]);
 
   const getCellContent = useCallback(([columnIndex, visibleIndex]: Item): GridCell => {
     const row = visibleRows[visibleIndex];
@@ -171,6 +175,9 @@ export function DatasetTable({ host, handle, readOnly, measurements, onHistory, 
       <label>Designação <select value={selected.role} disabled={readOnly} onChange={(event) => void applyColumn({ role: event.target.value as DatasetColumn["role"] })}>{ROLE_OPTIONS.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}</select></label>
       <span className="dataset-column-comment">{selected.nameLong || selected.nameShort}{selected.comment ? ` — ${selected.comment}` : ""}</span>
     </div>}
+    {selected && loaded && handle && dataset?.datasetId && <FormulaColumnEditor host={host} handle={handle} datasetId={dataset.datasetId}
+      rowCount={allRows} chunkCount={rowCounts.length} revision={dataset.datasetRevision ?? 0} columns={columns} selected={selected} readOnly={readOnly}
+      locate={locate} loadChunk={loadChunk} valueAt={valueAt} formulaEditValue={formulaEditValue} onHistory={onHistory} onChanged={onChanged} />}
     {!loaded ? <div className="empty-workspace-panel"><h2>Tabela</h2><p>Importe um arquivo tabular em Início para ver os dados aqui.</p></div> : error ? <p className="dataset-error" role="alert">{error}</p> : fallback ? <AccessiblePage rows={sortedRows} page={page} columns={columns} valueAt={valueAt} /> : <div className="dataset-grid" aria-label="Grade de dados virtualizada">
       <DataEditor columns={gridColumns} rows={sortedRows.length} getCellContent={getCellContent} getCellsForSelection={cellsForSelection} freezeColumns={freezeColumns} rowMarkers="both" rowSelect="multi" gridSelection={undefined}
         onCellEdited={(cell, value) => { if (value.kind === GridCellKind.Text) void commitEdits([{ row: sortedRows[cell[1]]!, column: cell[0], value: value.data }]).catch((cause: unknown) => setError(message(cause))); }}

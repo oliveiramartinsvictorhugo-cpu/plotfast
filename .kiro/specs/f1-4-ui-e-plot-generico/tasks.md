@@ -50,16 +50,17 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
 - [~] Avaliação manual F1-1 de NVDA e medição de 1M×10/colagem 100k pendentes;
   fallback de tabela HTML paginada implementado para a inspeção de acessibilidade.
 
-## [ ] 5. Fórmulas vetoriais seguras (R5, R9)
+## [x] 5. Fórmulas vetoriais seguras (R5, R9)
 
-- [ ] Definir AST e gramática versionada `formula-v1` para funções/operadores da
+- [x] Definir AST e gramática versionada `formula-v1` para funções/operadores da
   Seção 11, sem eval, acesso global, propriedade ou rede.
-- [ ] Implementar dependências, detecção de ciclos, recálculo topológico,
+- [x] Implementar dependências, detecção de ciclos, recálculo topológico,
   fórmulas preview e modos automático/manual/travado.
-- [ ] Executar cálculo em Worker cancelável com limites explícitos, revisão do
+- [x] Executar cálculo em Worker cancelável com limites explícitos, revisão do
   dataset e descarte de respostas obsoletas.
-- [ ] Persistir definição/valores derivados pelo Host com unidade/motivo de
+- [x] Persistir definição/valores derivados pelo Host com unidade/motivo de
   erro, e cobrir dependências, NaN, erro, convenções e undo/redo.
+- [~] Inspeção manual de acessibilidade com NVDA no WebView/GUI pendente.
 
 ## [ ] 6. Estatística descritiva (R6)
 

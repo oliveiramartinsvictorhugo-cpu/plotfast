@@ -68,6 +68,14 @@ export interface SetDatasetColumnsCommand {
   to: DatasetColumn[];
 }
 
+export interface SetFormulaColumnCommand {
+  kind: "SetFormulaColumn";
+  datasetId: string;
+  fromColumns: DatasetColumn[];
+  toColumns: DatasetColumn[];
+  edits: DatasetCellEdit[];
+}
+
 /** União discriminada dos comandos desta spec (cresce por tarefa). */
 export type Command =
   | AddSampleCommand
@@ -76,7 +84,8 @@ export type Command =
   | SetFigureSpecCommand
   | ImportTextDatasetCommand
   | EditDatasetCellsCommand
-  | SetDatasetColumnsCommand;
+  | SetDatasetColumnsCommand
+  | SetFormulaColumnCommand;
 
 // --- DTOs de resultado -----------------------------------------------------
 

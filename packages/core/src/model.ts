@@ -25,6 +25,10 @@ export interface DatasetColumn {
   dataType: DatasetColumnType;
   width?: number;
   storageIndex?: number;
+  formula?: string | null;
+  formulaVersion?: "formula-v1" | null;
+  formulaMode?: "automatic" | "manual" | "locked";
+  formulaError?: string | null;
 }
 
 export interface TextImportOptions {

@@ -51,6 +51,12 @@ pub enum Command {
         from: serde_json::Value,
         to: serde_json::Value,
     },
+    SetFormulaColumn {
+        dataset_id: String,
+        from_columns: serde_json::Value,
+        to_columns: serde_json::Value,
+        edits: Vec<DatasetCellEdit>,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -113,6 +119,12 @@ enum Operation {
         dataset_id: String,
         from: serde_json::Value,
         to: serde_json::Value,
+    },
+    SetFormulaColumn {
+        dataset_id: String,
+        from_columns: serde_json::Value,
+        to_columns: serde_json::Value,
+        edits: Vec<DatasetCellEdit>,
     },
 }
 
@@ -646,7 +658,7 @@ fn apply_operation(conn: &Connection, operation: &Operation) -> Result<Operation
                     return Err(HistoryError::InvalidOperation("valor de máscara inválido".into()));
                 }
                 if column.and_then(|column| column.get("dataType")).and_then(serde_json::Value::as_str) == Some("numeric") {
-                    if let Some(value) = edit.to.as_deref().filter(|value| !value.trim().is_empty()) {
+                    if let Some(value) = edit.to.as_deref().filter(|value| !value.trim().is_empty() && *value != "#PF_FORMULA_NAN#") {
                         if !value.trim().parse::<f64>().is_ok_and(f64::is_finite) { return Err(HistoryError::InvalidOperation("valor numérico não finito".into())); }
                     }
                 }
@@ -683,6 +695,17 @@ fn apply_operation(conn: &Connection, operation: &Operation) -> Result<Operation
             }
             conn.execute("UPDATE dataset SET columns_json=?1, revision=revision+1 WHERE id=?2", params![to(columns)?, dataset_id])?;
             Operation::SetDatasetColumns { dataset_id: dataset_id.clone(), from: columns.clone(), to: parsed }
+        }
+        Operation::SetFormulaColumn { dataset_id, from_columns, to_columns, edits } => {
+            let column_inverse = apply_operation(conn, &Operation::SetDatasetColumns {
+                dataset_id: dataset_id.clone(), from: from_columns.clone(), to: to_columns.clone(),
+            })?;
+            let edit_inverse = apply_operation(conn, &Operation::EditDatasetCells {
+                dataset_id: dataset_id.clone(), edits: edits.clone(),
+            })?;
+            let Operation::SetDatasetColumns { from, to, .. } = column_inverse else { unreachable!() };
+            let Operation::EditDatasetCells { edits, .. } = edit_inverse else { unreachable!() };
+            Operation::SetFormulaColumn { dataset_id: dataset_id.clone(), from_columns: from, to_columns: to, edits }
         }
     };
     Ok(inverse)
@@ -729,6 +752,9 @@ fn to_operation(command: &Command) -> Operation {
         Command::SetDatasetColumns { dataset_id, from, to } => {
             Operation::SetDatasetColumns { dataset_id: dataset_id.clone(), from: from.clone(), to: to.clone() }
         }
+        Command::SetFormulaColumn { dataset_id, from_columns, to_columns, edits } => Operation::SetFormulaColumn {
+            dataset_id: dataset_id.clone(), from_columns: from_columns.clone(), to_columns: to_columns.clone(), edits: edits.clone(),
+        },
     }
 }
 
@@ -1006,6 +1032,32 @@ mod tests {
         assert!(dataset_cell_edits(&conn, "d1").unwrap().is_empty());
         redo(&mut conn).unwrap();
         assert_eq!(dataset_cell_edits(&conn, "d1").unwrap()[0].to.as_deref(), Some("301"));
+    }
+
+    #[test]
+    fn formula_definition_and_values_share_one_reversible_history_entry() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        create_schema(&conn).unwrap();
+        conn.execute("INSERT INTO raw_file(id) VALUES ('r1')", []).unwrap();
+        let from = serde_json::json!([{"id":"x","nameShort":"x","nameLong":"x","unit":null,"comment":null,"role":"unassigned","dataType":"numeric","storageIndex":0}]);
+        let mut to = from.clone(); to[0]["formula"] = serde_json::json!("x*2"); to[0]["formulaVersion"] = serde_json::json!("formula-v1");
+        conn.execute("INSERT INTO dataset(id,raw_file_id,columns_json,n_rows,n_chunks,chunk_bytes,revision,active) VALUES ('d1','r1',?1,1,1,262144,1,1)", [from.to_string()]).unwrap();
+        let mut chunk = vec![0; 26]; chunk[0..4].copy_from_slice(b"PFDS"); chunk[4..6].copy_from_slice(&1_u16.to_le_bytes());
+        chunk[6..10].copy_from_slice(&1_u32.to_le_bytes()); chunk[10..12].copy_from_slice(&1_u16.to_le_bytes());
+        chunk[12] = 0; chunk[13..17].copy_from_slice(&9_u32.to_le_bytes()); chunk[18..26].copy_from_slice(&3_f64.to_le_bytes());
+        conn.execute("INSERT INTO dataset_chunk(dataset_id,chunk_index,bytes) VALUES ('d1',0,?1)", [chunk]).unwrap();
+        let command = Command::SetFormulaColumn { dataset_id: "d1".into(), from_columns: from, to_columns: to, edits: vec![DatasetCellEdit {
+            chunk_index: 0, row_index: 0, column_id: "x".into(), from: None, to: Some("6".into()),
+        }] };
+        apply_command(&mut conn, &command).unwrap();
+        assert_eq!(history_state(&conn).unwrap().length, 1);
+        assert_eq!(dataset_cell_edits(&conn, "d1").unwrap()[0].to.as_deref(), Some("6"));
+        undo(&mut conn).unwrap();
+        assert!(dataset_cell_edits(&conn, "d1").unwrap().is_empty());
+        let columns: String = conn.query_row("SELECT columns_json FROM dataset WHERE id='d1'", [], |row| row.get(0)).unwrap();
+        assert!(!columns.contains("formula"));
+        redo(&mut conn).unwrap();
+        assert_eq!(dataset_cell_edits(&conn, "d1").unwrap()[0].to.as_deref(), Some("6"));
     }
 
     #[test]

@@ -367,3 +367,11 @@ code {
 .dataset-html-table th { position: sticky; top: 0; background: var(--pf-panel); }
 .dataset-html-table th small { display: block; color: var(--pf-muted); font-weight: 400; }
 .dataset-pagination { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 7px; border-top: 1px solid var(--pf-border); font-size: 11px; }
+.formula-editor { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 0; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--pf-border); }
+.formula-editor legend { color: var(--pf-muted); font-size: 11px; }
+.formula-editor label { display: grid; gap: 3px; color: var(--pf-muted); font-size: 11px; }
+.formula-editor label:first-of-type { flex: 1 1 260px; }
+.formula-editor input, .formula-editor select { min-height: 28px; padding: 3px 7px; border: 1px solid var(--pf-border); border-radius: 5px; color: var(--pf-ink); background: var(--pf-panel); font: inherit; }
+.formula-editor button { min-height: 28px; margin-right: 5px; padding: 3px 9px; border: 1px solid var(--pf-border); border-radius: 5px; color: var(--pf-ink); background: var(--pf-panel); cursor: pointer; }
+.formula-preview, .formula-warning { flex-basis: 100%; margin: 0; color: var(--pf-muted); font-size: 11px; }
+.formula-warning { color: var(--pf-accent-text); }

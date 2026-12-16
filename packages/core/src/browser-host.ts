@@ -53,7 +53,7 @@ interface SeedSample {
   measurements?: MeasurementNode[];
 }
 
-const CURRENT_SCHEMA_VERSION = 2;
+const CURRENT_SCHEMA_VERSION = 3;
 
 /**
  * Operação reversível interna. O conjunto público `Command` (host.ts) é um
@@ -509,6 +509,27 @@ function applyOp(state: ProjectState, op: Op): Op {
       const dataset = state.importedDatasets.get(op.datasetId);
       if (dataset !== undefined) dataset.command = { ...dataset.command, columns: op.to };
       return { kind: "SetDatasetColumns", datasetId: op.datasetId, from: op.to, to: current };
+    }
+    case "SetFormulaColumn": {
+      const current = state.columnMetadata.get(op.datasetId)
+        ?? state.importedDatasets.get(op.datasetId)?.command.columns
+        ?? state.looseMeasurements.find((measurement) => measurement.datasetId === op.datasetId)?.columns
+        ?? [];
+      if (JSON.stringify(current) !== JSON.stringify(op.fromColumns)) throw new Error(`Fórmula/cabeçalhos divergentes: ${op.datasetId}`);
+      const inverseEdits = op.edits.map((edit) => {
+        const key = `${op.datasetId}:${edit.chunkIndex}:${edit.rowIndex}:${edit.columnId}`;
+        const currentValue = state.cellEdits.get(key) ?? null;
+        if (currentValue !== edit.from) throw new Error(`Célula divergente: ${key}`);
+        return { ...edit, from: edit.to, to: currentValue };
+      });
+      state.columnMetadata.set(op.datasetId, op.toColumns);
+      const dataset = state.importedDatasets.get(op.datasetId);
+      if (dataset !== undefined) dataset.command = { ...dataset.command, columns: op.toColumns };
+      for (const edit of op.edits) {
+        const key = `${op.datasetId}:${edit.chunkIndex}:${edit.rowIndex}:${edit.columnId}`;
+        if (edit.to === null) state.cellEdits.delete(key); else state.cellEdits.set(key, edit.to);
+      }
+      return { kind: "SetFormulaColumn", datasetId: op.datasetId, fromColumns: op.toColumns, toColumns: current, edits: inverseEdits };
     }
   }
 }
