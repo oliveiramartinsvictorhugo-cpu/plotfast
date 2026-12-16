@@ -83,17 +83,36 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
     `lint` 0, suíte Rust limpa; nenhum `dist/`; sem dependência nova.
   - _Requisitos:_ R2.1, R2.3, R2.4, R2.6.
 
-- [ ] **4. Scaffold de `apps/desktop` (casca mínima) + Tauri no crate do núcleo**
-  - `apps/desktop`: React/Vite/TS mínimo que inicializa e usa `PlotFastHost`
-    (ainda `BrowserHost` neste ponto); **não** reusar os spikes como base.
-  - `apps/desktop/src-tauri`: **o crate `plotfast-core` já existe desde a Tarefa 1
-    como stub** — aqui ele ganha o scaffold Tauri: `tauri`/`tauri-build`,
-    `tauri.conf.json`, `capabilities/default.json` só com `core:default` +
-    comandos previstos (§7), `src/lib.rs` com `ping`.
-  - Adicionar `rusqlite` (`bundled` + `blob` + `wal`) e registrar em
-    `THIRD_PARTY.md`; `cargo deny ... check` limpo (ADR-0004).
-  - _Verificação:_ `cargo build --workspace` sem avisos; `pnpm run build` do app;
-    `cargo deny` exit 0.
+- [x] **4. Scaffold de `apps/desktop` (casca mínima) + Tauri no crate do núcleo** — CONCLUÍDA
+  - `apps/desktop`: casca React/Vite/TS (`index.html`, `vite.config.ts` porta
+    1420, `tsconfig.json`, `src/main.tsx`, `src/App.tsx`, `src/styles.css`). O
+    `App.tsx` abre um projeto demo **pela ponte `PlotFastHost`** (`BrowserHost`
+    por ora) e lista a árvore — **nenhum `invoke` direto** (R2). Não reusa spikes.
+  - `apps/desktop/src-tauri`: o crate `plotfast-core` virou casca Tauri 2
+    (`tauri`/`tauri-build`, `build.rs`, `[[bin]] plotfast-desktop` + `src/main.rs`,
+    `src/lib.rs` com `run()` + comando `ping`), `tauri.conf.json`,
+    `capabilities/default.json` só `core:default` (§7), `icons/`, `.gitignore`
+    (`target/`, `gen/schemas/`).
+  - `rusqlite` 0.44 (`bundled` + `blob` + `wal`) adicionada ao crate do núcleo e
+    registrada em `THIRD_PARTY.md` (nova seção "Núcleo de produção"); licenças
+    conferidas por `cargo metadata` (tauri/tauri-build `Apache-2.0 OR MIT`,
+    rusqlite/libsqlite3-sys MIT).
+  - **Ajuste de execução (pnpm 11+):** o `esbuild` (via Vite) traz postinstall;
+    o pnpm 12 bloqueia scripts de build por padrão e faz `pnpm install` **falhar**
+    (ERR_PNPM_IGNORED_BUILDS). A chave de aprovação neste pnpm é `allowBuilds`
+    como **mapa** (`esbuild: true`) no `pnpm-workspace.yaml` — não
+    `onlyBuiltDependencies` (lido, mas não suprime a falha por bug de cache do
+    store) nem `allowBuilds` em formato de lista (rejeitado pelo schema). Gerado
+    por `pnpm approve-builds --yes esbuild` e documentado no YAML.
+  - _Verificado (rodei, só Windows):_ `pnpm install --frozen-lockfile` exit 0;
+    `pnpm run build` do app ok (Vite, `dist/`); `cargo build --workspace`
+    **Finished sem avisos** (Tauri 2.13.1 + rusqlite 0.44 bundled, 3m58s);
+    `cargo test --workspace --locked` 2/2 (`application_id`, `ping`);
+    `cargo clippy --workspace --locked` e `cargo fmt --check` limpos;
+    `cargo deny --config deny.toml check` → **advisories ok, bans ok, licenses
+    ok, sources ok** (exit 0); `gen/schemas/capabilities.json` gerado (prova de
+    que a capability foi parseada). Workspace JS: `lint`/`typecheck`/`test`/
+    `build` exit 0.
   - _Requisitos:_ R1.2, R1.6, R2.2, R2.5, R7.3.
 
 - [ ] **5. Esquema de produção v1 + conexão quente (`schema.rs`, `state.rs`, `project.rs`)**

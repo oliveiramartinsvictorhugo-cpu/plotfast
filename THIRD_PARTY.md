@@ -29,6 +29,28 @@ licenças diretas foram conferidas uma a uma (`pnpm view <pkg> license`).
 
 ## Rust
 
+### Núcleo de produção — `apps/desktop/src-tauri` (crate `plotfast-core`)
+
+Casca Tauri 2 + driver SQLite do núcleo, montados na Tarefa 4 do F1-1
+(`.kiro/specs/f1-1-monorepo-e-nucleo/`). A escolha do driver é a mesma validada
+no Spike F0-4 (ADR-0005): `bundled` compila a amalgamação oficial do **SQLite**
+(C, domínio público) para o comportamento documentado de WAL/`integrity_check`/
+BLOB incremental.
+
+| Crate | Versão | Licença SPDX | Em `deny.toml` `allow`? | Uso |
+| --- | --- | --- | --- | --- |
+| `tauri` | 2 (2.13.x) | Apache-2.0 OR MIT | sim | casca do app, comandos/ponte |
+| `tauri-build` | 2 | Apache-2.0 OR MIT | sim | build script da casca Tauri |
+| `rusqlite` | 0.44 | MIT | sim | driver SQLite do `.plotfast`; features `bundled`+`blob`+`wal` |
+| `serde` / `serde_json` | 1 | MIT OR Apache-2.0 | sim | serialização dos DTOs da ponte |
+
+As transitivas do Tauri (stack de webview `wry`/`tao`/`webview2-com`, `cssparser`
+etc.) e do `rusqlite` (`libsqlite3-sys` MIT, mais `fallible-iterator`,
+`hashlink`, `bitflags`, `cc`…) são permissivas **ou** MPL-2.0 (estas cobertas
+por ADR-0004 — ver seção própria abaixo). `cargo deny --config deny.toml check`
+sobre o grafo de produção (com Tauri + rusqlite) passa limpo: **`advisories ok,
+bans ok, licenses ok, sources ok`** (exit 0, verificado na Tarefa 4).
+
 ### Spike F0-4 — projeto `.plotfast` (SQLite)
 
 Driver SQLite escolhido no Spike 4 (`.kiro/specs/f0-4-sqlite-200mb/`). O

@@ -1,3 +1,11 @@
 packages:
   - "apps/*"
   - "packages/*"
+
+# O esbuild (via Vite) traz um postinstall que o pnpm 11+ bloqueia por padrão e,
+# no modo estrito, faz `pnpm install` falhar (ERR_PNPM_IGNORED_BUILDS). O pnpm
+# 11+ lê a lista de aprovação `allowBuilds` (mapa `pacote: true`); aprovamos o
+# esbuild para o binário da plataforma ser preparado e o install sair limpo.
+# Gerado/confirmado por `pnpm approve-builds`.
+allowBuilds:
+  esbuild: true
