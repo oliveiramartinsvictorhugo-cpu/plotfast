@@ -314,6 +314,30 @@ pub fn install(base_url: &str, data_dir: &Path, id: &str) -> Result<Outcome, Ins
             ));
         }
     };
+    // Identidade e faixa de compatibilidade do pacote precisam concordar com
+    // o registro assinado; não confiar apenas no filtro aplicado ao registry.
+    let man_id = manifest.get("id").and_then(|v| v.as_str()).unwrap_or("");
+    let man_engine = manifest
+        .get("engines")
+        .and_then(|v| v.get("plotfast"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    if man_id != entry.id
+        || man_engine.is_empty()
+        || man_engine != entry.engines_plotfast
+        || !registry::range_matches(man_engine, registry::APP_VERSION)
+    {
+        let _ = remove_dir_all_rw(&tmp);
+        return Err(quarantine(
+            data_dir,
+            id,
+            &zip_bytes,
+            Stage::ManifestValidated,
+            &format!(
+                "id/engines.plotfast do manifesto não correspondem ao registro ou ao app (id={man_id}, engines.plotfast={man_engine})"
+            ),
+        ));
+    }
     // version do manifesto == version do registro (coerência com a tag).
     let man_ver = manifest
         .get("version")

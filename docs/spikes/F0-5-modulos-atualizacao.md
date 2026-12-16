@@ -1,7 +1,7 @@
 # Spike F0-5 — Fluxo de módulos e atualização (relatório)
 
-Status: **em andamento** (Tarefas 1–10 concluídas; Tarefa 11 pendente).
-Última atualização: 2026-12-16.
+Status: **concluído com condicionantes** (Tarefas 1–11 concluídas; validação macOS/Linux e ensaio no repositório descartável do GitHub pendentes).
+Última atualização: 2026-12-16 (Tarefa 11).
 Protótipo: `spikes/f0-5-modulos-atualizacao/` (Tarefas 1–9 + autobench na janela
 real da Tarefa 10). Tarefa 11 = verificação final + ADR; macOS/Linux em CI.
 Spec: `.kiro/specs/f0-5-modulos-atualizacao/`.
