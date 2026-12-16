@@ -17,6 +17,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <new>
 #include <vector>
 
@@ -55,7 +56,7 @@ struct pf_job {
 
 const char* pf_native_version(void) {
   return "plotfast-native " PLOTFAST_CERES_VERSION_STRING "/"
-         PLOTFAST_EIGEN_VERSION_STRING " (abi 1, f0-3 spike)";
+         PLOTFAST_EIGEN_VERSION_STRING " (abi 2, f1-3 fit contract)";
 }
 
 pf_job* pf_job_start(uint64_t n_points, uint64_t seed) {
@@ -139,19 +140,98 @@ void pf_job_free(pf_job* job) {
   delete job;  // delete de nullptr é seguro
 }
 
-/*
- * Contrato do solver legado. Implementação numérica (Ceres 2.1.0 / Eigen 3.4.0)
- * fica para a Fase 1, com casos dourados e comparação contra SciPy/ccfit2
- * (Seção 9). Aqui apenas validamos a forma da entrada e devolvemos
- * PF_ERR_NOT_IMPLEMENTED sem tocar o buffer de saída.
- */
+pf_status pf_fit_output_size(int32_t n, int32_t k, size_t* out_size) {
+  if (!out_size || n <= 0 || k <= 0) return PF_ERR_INVALID_ARG;
+  const size_t nn = static_cast<size_t>(n);
+  const size_t kk = static_cast<size_t>(k);
+  const size_t max_size = std::numeric_limits<size_t>::max();
+  if (kk > max_size - 8u - nn) return PF_ERR_INVALID_ARG;
+  const size_t base = 8u + kk + nn;
+  if (kk > (max_size - base) / kk) return PF_ERR_INVALID_ARG;
+  *out_size = base + kk * kk;
+  return PF_OK;
+}
+
+namespace {
+
+int32_t expected_parameter_count(int32_t model) {
+  switch (model) {
+    case PF_FIT_MODEL_LINEAR: return 2;
+    case PF_FIT_MODEL_GAUSSIAN: return 4;
+    case PF_FIT_MODEL_EXPONENTIAL: return 3;
+    default: return 0;
+  }
+}
+
+bool is_positive_parameter(int32_t model, int32_t index) {
+  return (model == PF_FIT_MODEL_GAUSSIAN && index == 3) ||
+         (model == PF_FIT_MODEL_EXPONENTIAL && index == 2);
+}
+
+bool valid_fit_input(const pf_fit_input* in) {
+  if (!in || in->n <= 0 || in->k <= 0 || in->n_starts <= 0 || !in->x ||
+      !in->y || !in->w || !in->starts) {
+    return false;
+  }
+  if (expected_parameter_count(in->model) != in->k) return false;
+  if (in->weight_mode < PF_FIT_WEIGHT_NONE ||
+      in->weight_mode > PF_FIT_WEIGHT_COMMON_SCALE) return false;
+  if (in->max_iterations < 1 || in->max_iterations > 100000 ||
+      !std::isfinite(in->function_tolerance) || in->function_tolerance <= 0.0 ||
+      !std::isfinite(in->gradient_tolerance) || in->gradient_tolerance <= 0.0 ||
+      !std::isfinite(in->parameter_tolerance) || in->parameter_tolerance <= 0.0) {
+    return false;
+  }
+
+  const size_t n = static_cast<size_t>(in->n);
+  const size_t k = static_cast<size_t>(in->k);
+  const size_t starts_count = static_cast<size_t>(in->n_starts);
+  if (starts_count > std::numeric_limits<size_t>::max() / k) return false;
+  const size_t total_starts = starts_count * k;
+
+  for (size_t i = 0; i < n; ++i) {
+    if (!std::isfinite(in->x[i]) || !std::isfinite(in->y[i]) ||
+        !std::isfinite(in->w[i]) || in->w[i] <= 0.0) {
+      return false;
+    }
+  }
+  for (size_t p = 0; p < k; ++p) {
+    const double lower = in->lower ? in->lower[p] : -std::numeric_limits<double>::infinity();
+    const double upper = in->upper ? in->upper[p] : std::numeric_limits<double>::infinity();
+    if (std::isnan(lower) || std::isnan(upper) || lower == std::numeric_limits<double>::infinity() ||
+        upper == -std::numeric_limits<double>::infinity() || !(lower < upper)) {
+      return false;
+    }
+    if (in->lower && is_positive_parameter(in->model, static_cast<int32_t>(p)) && lower <= 0.0) {
+      return false;
+    }
+    if (in->fixed && in->fixed[p] > 1) return false;
+  }
+  for (size_t i = 0; i < total_starts; ++i) {
+    if (!std::isfinite(in->starts[i])) return false;
+  }
+  for (size_t start = 0; start < starts_count; ++start) {
+    for (size_t p = 0; p < k; ++p) {
+      const double value = in->starts[start * k + p];
+      const double lower = in->lower ? in->lower[p] : -std::numeric_limits<double>::infinity();
+      const double upper = in->upper ? in->upper[p] : std::numeric_limits<double>::infinity();
+      if (value < lower || value > upper ||
+          (is_positive_parameter(in->model, static_cast<int32_t>(p)) && value <= 0.0)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+}  // namespace
+
+/* The ABI contract and defensive validation land before the actual solver.
+ * A valid payload remains unimplemented until F1-3 Task 4. */
 pf_status pf_fit(const pf_fit_input* in, double* out, size_t out_len) {
-  if (!in || !out) return PF_ERR_INVALID_ARG;
-  if (in->n <= 0 || in->k <= 0) return PF_ERR_INVALID_ARG;
-  const size_t m = (in->model < 6) ? static_cast<size_t>(2 * in->n)
-                                   : static_cast<size_t>(in->n);
-  const size_t need = 8u + static_cast<size_t>(in->k) + m +
-                      static_cast<size_t>(in->k) * static_cast<size_t>(in->k);
-  if (out_len < need) return PF_ERR_INVALID_ARG;
+  if (!in || !out || !valid_fit_input(in)) return PF_ERR_INVALID_ARG;
+  size_t required = 0;
+  const pf_status size_status = pf_fit_output_size(in->n, in->k, &required);
+  if (size_status != PF_OK || out_len < required) return PF_ERR_INVALID_ARG;
   return PF_ERR_NOT_IMPLEMENTED;
 }

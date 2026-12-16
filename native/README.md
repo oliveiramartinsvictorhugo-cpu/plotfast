@@ -7,7 +7,7 @@ A versão das dependências é fixa (Seção 4) e só muda por PR com ADR. A
 configuração exata (obtenção de Ceres/Eigen, flags de compilação) sai do spike
 F0-3 e do ADR do motor nativo.
 
-## Estado (Spike F0-3, Tarefas 1–3)
+## Estado (Spike F0-3 e F1-3, Tarefa 3)
 
 Interface C, build CMake com Ceres 2.1.0 + Eigen 3.4.0, e **sidecar que emite
 1.000.000 de pontos em frame binário** no stdout.
@@ -22,7 +22,40 @@ native/
   tests/test_generator.cpp    # testes do caminho de dados (CTest: generator)
   tests/test_versions.cpp     # assert das versões fixas (CTest: versions)
   tests/test_frame.cpp        # valida o frame do sidecar (CTest: frame)
+  tests/test_fit_abi.cpp      # validação estrutural do ABI de ajuste v2
 ```
+
+### Contrato de ajuste C (ABI v2)
+
+`pf_fit_input` aceita os modelos escalares `linear=1`, `gaussian=2` e
+`exponential=3`. `n` conta somente pontos já compactados pelo adaptador; cada
+par `x[i]`/`y[i]` recebido participa do ajuste. `k` conta todos os parâmetros
+na ordem do descriptor, inclusive os fixos. `fixed[k]` usa flags 0/1. `starts`
+é uma matriz row-major de `n_starts × k`; a integração F1 inicial usa um início.
+Valores ausentes de limite usam ponteiro nulo ou `-infinity`/`+infinity` no lado
+correspondente.
+
+`w` é o multiplicador do residual: 1 em ajuste sem ponderação e `1/sigma` para
+erros padrão conhecidos. `weight_mode` preserva `none=0`, `sigma=1` e
+`common-scale=2`: o primeiro não declara erros, o segundo usa sigma absoluto,
+e o terceiro estima escala residual comum. Ceres usa LM com `DENSE_QR`, uma thread e
+binary64, sem `-ffast-math`. Defaults: 500 iterações, tolerâncias de função
+1e-12, gradiente 1e-10 e parâmetro 1e-12.
+
+`pf_fit_output_size(n, k, &size)` calcula a capacidade exata, `8 + k + n + k*k`,
+com checagem de dimensões e overflow. A saída traz custo (½ RSS ponderado),
+status e diagnósticos, parâmetros na ordem física, resíduos sem ponderação em
+unidade de y e covariância row-major. Rank, condição ou covariância
+indisponíveis são NaN, nunca zero; a covariância também marca com NaN as
+entradas de parâmetros fixos. `PF_ERR_INVALID_ARG` descreve entrada inválida,
+`PF_ERR_NUMERICAL` fica reservado a falha interna do solver, e não convergência
+será um resultado `PF_OK` com status `PF_FIT_NO_CONVERGENCE`. Erros não
+modificam parcialmente o buffer de saída.
+
+O ABI v2 já valida estrutura, comprimentos, finitude, pesos, limites e flags,
+mas uma requisição válida ainda retorna `PF_ERR_NOT_IMPLEMENTED`; o solver
+Ceres real é a Tarefa 4. Os campos de `pf_fit_input` e `PreparedFitRequest`
+foram definidos em conjunto, sem serializar dados científicos como JSON.
 
 ### Protocolo do sidecar (Tarefa 3)
 
@@ -53,19 +86,17 @@ cmake -S native -B native/build && cmake --build native/build && ctest --test-di
   `/fp:precise` no MSVC. `SCHUR_SPECIALIZATIONS` e `PROVIDE_UNINSTALL_TARGET` do
   Ceres ficam OFF no spike (build mais rápido; evita colisão do alvo `uninstall`).
 
-- `include/plotfast_native.h` — fronteira C pura (nenhum tipo C++ no ABI), para
-  compilar o mesmo código em nativo e, no futuro, em WebAssembly (Seções 4 e 9).
-  Expõe o gerador de pontos (`pf_job_*`) do Spike 3 e **documenta o contrato do
-  solver legado** (`pf_fit`, parâmetros do Ceres LM / DENSE_QR, layout do buffer).
+- `include/plotfast_native.h` — fronteira C pura (nenhum tipo C++ no ABI), com
+  versão ABI, IDs de modelos, entradas e layout de saída do `pf_fit`.
 - `src/plotfast_native.cpp` — gera N pontos `float64` determinísticos
-  (SplitMix64) com checksum FNV-1a reprodutível; `pf_fit` é apenas declarado
-  (implementação numérica com Ceres/Eigen = Fase 1, com casos dourados).
+  (SplitMix64) com checksum FNV-1a reprodutível; `pf_fit` valida o ABI v2 e
+  permanece stub até a implementação Ceres da Tarefa 4.
 
-**Proveniência (verifiquei):** o protótipo `plotfast-html/PlotFast.html` embute
-só o **WASM compilado** do kernel (base64) e a camada JS que o chama; o
-`kernel.cpp` original **não está neste repositório**. Da inspeção extraiu-se o
-**contrato** do ABI (`_pf_fit`) e os parâmetros do solver, não o código.
-Compilar sempre **sem `-ffast-math`** (binary64).
+**Proveniência:** o protótipo `plotfast-html/PlotFast.html` embute só o **WASM
+compilado** do kernel e a camada JS que o chama; o `kernel.cpp` original não
+está neste repositório. O ABI v2 deste repositório é um contrato novo derivado
+dos requisitos F1-3 e documentado aqui; nenhum código do kernel legado foi
+copiado. Compilar sempre **sem `-ffast-math`** (binary64).
 
 ### Verificação local (Tarefas 1–3)
 

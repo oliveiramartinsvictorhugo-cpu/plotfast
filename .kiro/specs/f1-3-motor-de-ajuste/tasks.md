@@ -25,15 +25,15 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
 - [x] Especificar comportamento de `none`, `sigma` e `common-scale` e excluir
   somente pontos com máscara explícita.
 
-## [ ] 3. Fechar ABI de `pf_fit` (R2)
+## [x] 3. Fechar ABI de `pf_fit` (R2)
 
-- [ ] Atribuir IDs estáveis aos modelos e definir residuals, parâmetros fixos,
+- [x] Atribuir IDs estáveis aos modelos e definir residuals, parâmetros fixos,
   limites, pesos, status e layout de saída.
-- [ ] Definir como a máscara é representada (ABI explícito ou compactação do
+- [x] Definir como a máscara é representada (ABI explícito ou compactação do
   adaptador), comprimentos requeridos, overflow e escrita atômica da saída.
-- [ ] Distinguir argumento inválido, falha interna e não convergência sem
+- [x] Distinguir argumento inválido, falha interna e não convergência sem
   reutilizar códigos ABI existentes; incrementar ABI se o layout mudar.
-- [ ] Documentar algoritmo, tolerâncias, convenção de `cost`/`rss` e campos de
+- [x] Documentar algoritmo, tolerâncias, convenção de `cost`/`rss` e campos de
   incerteza indisponíveis no cabeçalho e README nativo.
 
 ## [ ] 4. Implementar solver Ceres/Eigen (R2, R3)

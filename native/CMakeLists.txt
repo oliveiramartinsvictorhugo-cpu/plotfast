@@ -156,3 +156,7 @@ add_test(NAME versions COMMAND test_versions)
 add_executable(test_frame tests/test_frame.cpp)
 target_link_libraries(test_frame PRIVATE plotfast_native)
 add_test(NAME frame COMMAND test_frame "$<TARGET_FILE:plotfast_sidecar>")
+
+add_executable(test_fit_abi tests/test_fit_abi.cpp)
+target_link_libraries(test_fit_abi PRIVATE plotfast_native)
+add_test(NAME fit_abi COMMAND test_fit_abi)

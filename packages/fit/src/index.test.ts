@@ -12,6 +12,9 @@ import {
 describe("@plotfast/fit public contract metadata", () => {
   it("exports versioned descriptors in stable parameter order", () => {
     expect(FIT_MODEL_IDS).toEqual(["linear", "gaussian", "exponential"]);
+    expect(FIT_MODELS.linear.nativeId).toBe(1);
+    expect(FIT_MODELS.gaussian.nativeId).toBe(2);
+    expect(FIT_MODELS.exponential.nativeId).toBe(3);
     expect(FIT_MODELS.linear.parameters.map(({ name }) => name)).toEqual([
       "intercept",
       "slope",
@@ -75,6 +78,7 @@ describe("@plotfast/fit public contract metadata", () => {
     expect(prepared.x).toEqual(new Float64Array([0, 1, 3]));
     expect(prepared.y).toEqual(new Float64Array([1, 2, 4]));
     expect(prepared.weights).toEqual(new Float64Array([1, 1, 1]));
+    expect(prepared.nativeWeightMode).toBe(0);
     expect(prepared.x).not.toBe(x);
     expect(x[2]).toBeNaN();
     expect(include).toEqual(new Uint8Array([1, 1, 0, 1]));
@@ -92,14 +96,14 @@ describe("@plotfast/fit public contract metadata", () => {
     expect(prepared.weights[0]).toBe(0.5);
     expect(prepared.weights[1]).toBe(0.25);
     expect(prepared.weights[2]).toBe(0.125);
-    expect(prepared.absoluteSigma).toBe(true);
+    expect(prepared.nativeWeightMode).toBe(1);
   });
 
   it("uses unit weights for none/common-scale and distinguishes scale policy", () => {
     const request = makeRequest({ weights: "common-scale" });
     const prepared = prepareFitRequest(request);
     expect(prepared.weights).toEqual(new Float64Array([1, 1, 1]));
-    expect(prepared.absoluteSigma).toBe(false);
+    expect(prepared.nativeWeightMode).toBe(2);
     expect(prepared.weightMode).toBe("common-scale");
   });
 

@@ -86,14 +86,17 @@ int main() {
   CHECK(acc == N, "incremental gerou tudo");
   CHECK(pf_job_checksum(job4) == checksum1, "incremental == de uma vez");
 
-  // 6. pf_fit ainda nao implementado (Fase 1), mas valida a forma da entrada.
+  // 6. pf_fit ainda nao implementado (F1-3 Tarefa 4), mas valida o ABI v2.
   {
-    std::vector<double> x(4, 0.0), y(4, 0.0), out(64, 0.0);
+    std::vector<double> x(4, 0.0), y(4, 0.0), w(4, 1.0), starts(2, 0.0), out(64, 0.0);
     pf_fit_input in{};
-    in.model = 0; in.n = 4; in.k = 3; in.n_starts = 1;
-    in.x = x.data(); in.y = y.data();
+    in.model = PF_FIT_MODEL_LINEAR; in.n = 4; in.k = 2; in.n_starts = 1;
+    in.x = x.data(); in.y = y.data(); in.w = w.data(); in.starts = starts.data();
+    in.weight_mode = PF_FIT_WEIGHT_NONE; in.max_iterations = 500;
+    in.function_tolerance = 1e-12; in.gradient_tolerance = 1e-10;
+    in.parameter_tolerance = 1e-12;
     pf_status fit_st = pf_fit(&in, out.data(), out.size());
-    CHECK(fit_st == PF_ERR_NOT_IMPLEMENTED, "pf_fit stub (Fase 1)");
+    CHECK(fit_st == PF_ERR_NOT_IMPLEMENTED, "pf_fit ABI v2 stub (F1-3 Tarefa 4)");
 
     pf_status bad = pf_fit(nullptr, out.data(), out.size());
     CHECK(bad == PF_ERR_INVALID_ARG, "pf_fit recusa entrada nula");

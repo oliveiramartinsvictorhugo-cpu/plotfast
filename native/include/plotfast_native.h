@@ -16,11 +16,10 @@
  *   código-fonte. Ele embute apenas o artefato WebAssembly compilado (base64,
  *   bloco `plotfast-cpp-module`, `createPlotFastCpp`) e a camada JS que o chama
  *   (`plotfast-cpp-adapter`). O código C++ original do kernel vive no pipeline
- *   de build daquele projeto, que não está neste repositório. O que foi possível
- *   extrair, sem copiar código, é o CONTRATO do ABI exportado pelo WASM
- *   (função `_pf_fit`) e os parâmetros do solver, documentados abaixo em
- *   `pf_fit()`. A implementação numérica de `pf_fit` com Ceres/Eigen é trabalho
- *   da Fase 1 (com casos dourados); neste spike ela é apenas declarada.
+ *   de build daquele projeto, que não está neste repositório. A ABI v2 abaixo
+ *   é um contrato novo do PlotFast, não uma cópia do kernel. `pf_fit` já valida
+ *   a estrutura/entrada, mas a implementação numérica com Ceres/Eigen fica na
+ *   Tarefa 4 da Fase 1.
  */
 
 #ifndef PLOTFAST_NATIVE_H
@@ -37,7 +36,7 @@ extern "C" {
 /* Versão da biblioteca e das dependências numéricas fixadas (Seção 4).      */
 /* ------------------------------------------------------------------------- */
 
-#define PLOTFAST_NATIVE_ABI_VERSION 1
+#define PLOTFAST_NATIVE_ABI_VERSION 2
 
 /* Versões FIXAS do plano. A checagem em tempo de configuração (CMake) e um
  * teste em tempo de execução garantem que o binário foi ligado contra elas. */
@@ -58,7 +57,8 @@ typedef enum pf_status {
   PF_ERR_INVALID_ARG = -1,
   PF_ERR_OUT_OF_MEMORY = -2,
   PF_ERR_CANCELLED = -3,
-  PF_ERR_NOT_IMPLEMENTED = -4
+  PF_ERR_NOT_IMPLEMENTED = -4,
+  PF_ERR_NUMERICAL = -5
 } pf_status;
 
 /* ========================================================================= */
@@ -114,62 +114,78 @@ uint64_t pf_job_checksum(const pf_job* job);
 void pf_job_free(pf_job* job);
 
 /* ========================================================================= */
-/* 2. Contrato do solver (ABI extraído do legado; implementação na Fase 1).  */
+/* 2. Contrato C do solver de ajuste — ABI v2.                               */
 /*                                                                           */
-/*    Reproduz fielmente a assinatura exportada pelo WASM do protótipo       */
-/*    (`_pf_fit`) e os parâmetros do solver documentados no adaptador JS     */
-/*    (`plotfast-cpp-adapter` / `plotfast-cpp-bridge`). Nada é copiado do     */
-/*    código do kernel (ele não está no repositório); apenas o contrato.     */
-/*                                                                           */
-/*    Parâmetros do solver legado (release 2026.10.26-cpp-co7):              */
-/*      algoritmo .............. Ceres LM / DENSE_QR / autodiff / multistart  */
-/*                               / active-bound polish + coordinate release   */
-/*      maxIterationsPerSolve .. 500                                          */
-/*      functionTolerance ...... 1e-12                                        */
-/*      gradientTolerance ...... 1e-10                                        */
-/*      parameterTolerance ..... 1e-12                                        */
-/*      rankRelativeCutoff ..... 1e-10                                        */
-/*      covarianceConditionLimit 1e8                                          */
-/*      activeFaceTolerance .... 1e-9                                         */
-/*      precisão ............... IEEE 754 binary64                           */
-/*                                                                           */
-/*    Layout do buffer de saída `out` (doubles), conforme o adaptador:       */
-/*      [0] cost            [1] converged (0/1)   [2] iterations              */
-/*      [3] rank            [4] conditionNumber   [5] hasCovariance (0/1)     */
-/*      [6] boundCount      [7] termination                                  */
-/*      [8 .. 8+k)          -> q (parâmetros ajustados)                       */
-/*      [8+k .. 8+k+m)      -> resíduos (m = 2*n para modelos AC, n p/ T)     */
-/*      [8+k+m .. +k*k)     -> covariância em espaço q (linha-maior)          */
-/*                                                                           */
-/*    OBS.: esta função AINDA NÃO calcula nada neste spike; retorna          */
-/*    PF_ERR_NOT_IMPLEMENTED. Será implementada na Fase 1 com Ceres/Eigen e   */
-/*    validada contra os casos dourados e o SciPy (Seção 9).                 */
+/* Implementação numérica fica na Tarefa 4. Esta fronteira define três       */
+/* modelos escalares iniciais, pesos residuais, limites, parâmetros fixos,   */
+/* opções e layout único de resultado; não copia código do protótipo legado. */
 /* ========================================================================= */
 
+typedef enum pf_fit_model {
+  PF_FIT_MODEL_LINEAR = 1,
+  PF_FIT_MODEL_GAUSSIAN = 2,
+  PF_FIT_MODEL_EXPONENTIAL = 3
+} pf_fit_model;
+
+typedef enum pf_fit_result_status {
+  PF_FIT_CONVERGED = 0,
+  PF_FIT_NO_CONVERGENCE = 1
+} pf_fit_result_status;
+
+typedef enum pf_fit_termination {
+  PF_FIT_TERM_CONVERGENCE = 0,
+  PF_FIT_TERM_MAX_ITERATIONS = 1,
+  PF_FIT_TERM_NUMERICAL_FAILURE = 2
+} pf_fit_termination;
+
+typedef enum pf_fit_weight_mode {
+  PF_FIT_WEIGHT_NONE = 0,
+  PF_FIT_WEIGHT_SIGMA = 1,
+  PF_FIT_WEIGHT_COMMON_SCALE = 2
+} pf_fit_weight_mode;
+
+/* ABI v2 modela um y escalar por x. `n` já vem compactado pelo adaptador e
+ * todas as observações recebidas são incluídas. `k` conta todos os parâmetros,
+ * inclusive fixos. Os IDs dos modelos são estáveis: linear=1, gaussian=2,
+ * exponential=3. */
 typedef struct pf_fit_input {
-  int32_t  model;        /* id do modelo (ver biblioteca de modelos, Fase 1) */
-  int32_t  n;            /* número de pontos                                 */
-  int32_t  k;            /* número de parâmetros livres                      */
-  int32_t  n_starts;     /* número de chutes iniciais (multistart)           */
-  const double* x;       /* [n]                                              */
-  const double* y;       /* [n]                                              */
-  const double* yy;      /* [n] (segunda componente p/ AC; zeros se não usar)*/
-  const double* w;       /* [n] pesos da 1a componente                       */
-  const double* ww;      /* [n] pesos da 2a componente                       */
-  const double* lower;   /* [k] limites inferiores                           */
-  const double* upper;   /* [k] limites superiores                           */
-  const double* starts;  /* [n_starts * k] achatado                          */
-  const double* codes;   /* termos de taxa ativos (modelos de temperatura)   */
-  const double* fixed;   /* [18] configuração / parâmetros fixos             */
-  int32_t  absolute_sigma; /* 1 = sigma absoluto; 0 = escala comum           */
+  int32_t model;                 /* pf_fit_model                              */
+  int32_t n;                     /* número positivo de pontos compactados     */
+  int32_t k;                     /* número total de parâmetros               */
+  int32_t n_starts;              /* positivo; starts tem forma [n_starts][k] */
+  const double* x;               /* [n], finito                               */
+  const double* y;               /* [n], finito                               */
+  const double* w;               /* [n], multiplicador residual > 0          */
+  const double* lower;           /* [k], opcional; -infinito = sem limite    */
+  const double* upper;           /* [k], opcional; +infinito = sem limite    */
+  const double* starts;          /* [n_starts*k], finito e dentro dos limites */
+  const uint8_t* fixed;          /* [k] flags 0/1; NULL significa livres     */
+  int32_t weight_mode;           /* pf_fit_weight_mode; preserva política TS */
+  int32_t max_iterations;        /* 1..100000                                 */
+  double function_tolerance;     /* finito e > 0                              */
+  double gradient_tolerance;     /* finito e > 0                              */
+  double parameter_tolerance;    /* finito e > 0                              */
 } pf_fit_input;
 
-/*
- * Executa o ajuste e escreve o resultado em `out` (ver layout acima).
- * `out_len` é a capacidade de `out` em doubles; precisa ser
- *   >= 8 + k + m + k*k, com m = (model < 6 ? 2*n : n).
- * Retorna PF_OK em sucesso.
- * Na Fase 0 retorna PF_ERR_NOT_IMPLEMENTED sem tocar `out`.
+/* Capacidade exigida para a saída ABI v2: 8 + k + n + k*k doubles. Retorna
+ * PF_ERR_INVALID_ARG em dimensão inválida/overflow e preserva out_size. */
+pf_status pf_fit_output_size(int32_t n, int32_t k, size_t* out_size);
+
+/* Layout de `out`: [0] cost = 1/2 soma(residual ponderado^2); [1] status
+ * pf_fit_result_status; [2] iterações; [3] posto; [4] condição;
+ * [5] has_covariance; [6] número de parâmetros no limite; [7] término;
+ * [8..8+k) parâmetros físicos; [8+k..8+k+n) resíduos sem ponderar na unidade
+ * de y; [8+k+n..8+k+n+k*k) covariância row-major sobre os k parâmetros.
+ * Campos indisponíveis de posto/condição/covariância são NaN, nunca zero.
+ * Com has_covariance=0, todo o segmento de covariância é NaN; células de
+ * parâmetros fixos também são NaN quando a covariância existir.
+ *
+ * `w` multiplica o residual: 1 sem sigma ou 1/sigma. weight_mode distingue
+ * nenhum peso, sigma absoluto e escala residual comum estimada. Um ajuste válido
+ * sem convergência retorna PF_OK e PF_FIT_NO_CONVERGENCE em out[1]. Entrada
+ * inválida retorna PF_ERR_INVALID_ARG, falha interna futura usa
+ * PF_ERR_NUMERICAL. Erros não modificam parcialmente `out`. Por enquanto,
+ * entrada estruturalmente válida retorna PF_ERR_NOT_IMPLEMENTED sem tocar out.
  */
 pf_status pf_fit(const pf_fit_input* in, double* out, size_t out_len);
 

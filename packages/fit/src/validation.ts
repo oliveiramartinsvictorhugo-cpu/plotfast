@@ -31,7 +31,8 @@ export interface PreparedFitRequest {
   /** C ABI `w`: ones for unweighted fits, 1/sigma for sigma-weighted fits. */
   readonly weights: Float64Array;
   readonly weightMode: FitRequest["weights"];
-  readonly absoluteSigma: boolean;
+  /** pf_fit_weight_mode: none=0, sigma=1, common-scale=2. */
+  readonly nativeWeightMode: 0 | 1 | 2;
   readonly params: readonly PreparedFitParameter[];
   readonly options: FitRequest["options"];
 }
@@ -224,7 +225,8 @@ export function prepareFitRequest(request: FitRequest): PreparedFitRequest {
     y,
     weights,
     weightMode: request.weights,
-    absoluteSigma: request.weights === "sigma",
+    nativeWeightMode:
+      request.weights === "none" ? 0 : request.weights === "sigma" ? 1 : 2,
     params,
     options: { ...request.options },
   };

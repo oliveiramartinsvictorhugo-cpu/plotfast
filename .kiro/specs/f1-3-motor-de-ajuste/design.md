@@ -98,10 +98,11 @@ em memória. Ela compacta x/y pelos índices incluídos e cria buffers próprios
 `nativeModelId` mapeia linear/gaussian/exponential para 1/2/3, respectivamente.
 `weights` vira multiplicador residual `1/sigma` na política sigma e vetor de
 uns nos outros modos. A estrutura preserva nomes, flags fixos, limites,
-parâmetros iniciais, política de escala e opções para o adaptador. Os campos
-exatos de `pf_fit_input` (`fixed[18]`, `codes`, `yy`/`ww` e buffers de início)
-serão fechados na Tarefa 3 antes da ligação FFI; nenhum JSON contém arrays
-científicos.
+parâmetros iniciais, política de escala e opções para o adaptador. O ABI v2
+agora recebe diretamente x/y/w compactados, inícios, limites, flags `fixed[k]`,
+política `weight_mode` e tolerâncias. `yy`, `ww` e `codes` foram omitidos
+porque os três modelos iniciais têm um único observável escalar; nenhum JSON
+contém arrays científicos.
 
 ### Descriptor dos modelos
 
@@ -145,10 +146,11 @@ O cálculo da covariância deve usar Jacobiana em espaço físico dos parâmetro
 livres, SVD/corte relativo 1e-10 e limite de condição 1e8 conforme Seção 9,
 ou retornar incerteza ausente com aviso tipado quando o caso não satisfizer os
 critérios. A saída não pode reportar SE para não convergência, posto deficiente,
-graus de liberdade insuficientes ou parâmetro em limite. A convenção de
-`absolute_sigma` precisa ser explicada: sigma absoluto usa covariância sem
-redimensionamento; escala comum estima a variância residual. Esta implementação
-deve documentar os graus de liberdade e a escala aplicada.
+graus de liberdade insuficientes ou parâmetro em limite. O ABI usa
+`weight_mode` para preservar semântica: `none` não autoriza apresentação de
+incerteza; `sigma` absoluto usa covariância sem redimensionamento;
+`common-scale` estima a variância residual. A implementação deve documentar
+graus de liberdade e escala aplicada.
 
 `PF_ERR_INVALID_ARG` é para estrutura/dados inválidos, `PF_ERR_OUT_OF_MEMORY`
 para alocação, status próprio para falha interna numérica e retorno de sucesso

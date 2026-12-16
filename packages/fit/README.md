@@ -19,13 +19,15 @@ implemented in later F1-3 tasks.
 `prepareFitRequest(request)` validates the request and returns owned typed
 arrays compacted to points whose `include` flag is 1. For `weights: "sigma"`,
 the native residual multiplier is `1/sigma`; `none` and `common-scale` pass unit
-weights, with only the latter marking residual scale as estimated. A `sigma`
-array supplied with another policy is rejected instead of silently ignored.
+weights. The ABI preserves the three policies separately so the engine can omit
+uncertainty for `none`, use absolute sigma for `sigma`, or estimate a common
+residual scale for `common-scale`. A `sigma` array supplied with another policy
+is rejected instead of silently ignored.
 This prepared object is an in-memory FFI payload, not JSON. Its `nativeModelId`
 values are stable mappings to the C ABI model IDs (1 linear, 2 gaussian,
 3 exponential). Solver options require positive finite tolerances and an integer
-`maxIterations` from 1 through 100,000. The final struct field layout remains
-part of Task 3.
+`maxIterations` from 1 through 100,000. ABI weight modes are `none=0`, `sigma=1`
+and `common-scale=2`.
 
 ```ts
 import type { FitRequest } from "@plotfast/fit";
