@@ -2,7 +2,7 @@
   "name": "@plotfast/fit",
   "private": true,
   "version": "0.0.0",
-  "description": "Ajuste e numérica (TypeScript/WASM) — esqueleto.",
+  "description": "Host-agnostic fit request/result contract and model metadata.",
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
