@@ -57,15 +57,30 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
     (`fmt`/`clippy`/`test --workspace`) continua limpa.
   - _Requisitos:_ R1.3, R1.5.
 
-- [ ] **3. Interface `PlotFastHost` + `BrowserHost` + teste de contrato**
-  - Declarar a interface `PlotFastHost` (§3.1) em `packages/core` com os tipos
-    (`ProjectHandle`, `OpenResult`, `ProjectTree`, `Command`, `HistoryState`,
-    `RecoveryReport`). Promover os tipos do spike (`projectHost.ts`), ajustando
-    `readChunk` para `ArrayBuffer`.
-  - Implementar `BrowserHost` (host em memória, §3.3 opção 2 de partida).
-  - Escrever a bateria de **teste de contrato** (undo/redo, árvore, erros de
-    abertura) que roda contra `BrowserHost`.
-  - _Verificação:_ Vitest verde; nenhum `invoke` fora de `TauriHost` (tarefa 7).
+- [x] **3. Interface `PlotFastHost` + `BrowserHost` + teste de contrato** — CONCLUÍDA
+  - `packages/core`: declarada a interface `PlotFastHost` (`src/host.ts`) com os
+    tipos (`ProjectHandle`, `OpenResult`, `Command` como união discriminada,
+    `CommandResult`, `UndoRedoResult`, `HistoryState`, `RecoveryReport`,
+    `PlotFastHostError` com `OpenErrorCode`). Tipos do modelo em `src/model.ts`
+    (promovidos do spike `projectHost.ts`; `readChunk` → `ArrayBuffer`;
+    `ProjectTree` ganhou `looseMeasurements` para "Dados avulsos", Seção 11).
+  - `BrowserHost` em memória (`src/browser-host.ts`, §3.3 opção 2, sem dep nova):
+    comandos mínimos de prova (`AddSample`/`RenameSample`/`SetStepEnabled`, §6),
+    undo/redo com cursor persistido e **truncamento do redo** ao aplicar no meio,
+    `snapshot()` para igualdade lógica de estado, erros de abertura por `seed`.
+  - Bateria de **teste de contrato** reutilizável (`src/contract.ts`,
+    `runHostContract(api, fixture)`): parametrizada por fábrica de host para
+    rodar contra `BrowserHost` agora e `TauriHost` na Tarefa 7; desacoplada do
+    runner (recebe `describe`/`it`/`expect`). Wire em `src/contract.test.ts`.
+  - **Decisão:** o inverso de `AddSample` (`RemoveSample`) não entra na união
+    pública `Command` (o webview não remove amostras por aqui nesta spec); fica
+    como operação interna tipada (`Op`), evitando casts.
+  - _Verificado (rodei):_ `pnpm exec tsc --noEmit` (core) limpo; `pnpm test`
+    core — **18 testes, 2 arquivos, 0 falhas** (13 cenários de contrato: abertura/
+    erros tipados, árvore + avulsas, aplicar/desfazer/refazer, truncamento do
+    redo, ida-e-volta, sequência de 3 comandos voltando à origem, recuperação
+    nula em abertura limpa). Workspace inteiro: `typecheck` 5/5, `test` 0 falhas,
+    `lint` 0, suíte Rust limpa; nenhum `dist/`; sem dependência nova.
   - _Requisitos:_ R2.1, R2.3, R2.4, R2.6.
 
 - [ ] **4. Scaffold de `apps/desktop` (casca mínima) + Tauri no crate do núcleo**

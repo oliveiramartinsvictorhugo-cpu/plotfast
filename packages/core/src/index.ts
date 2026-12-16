@@ -1,9 +1,8 @@
 // @plotfast/core — modelo de dados .plotfast + ponte PlotFastHost (lado TS).
 //
-// Tarefa 2 (F1-1): esqueleto compilável. A interface PlotFastHost, os tipos do
-// modelo (.plotfast) e os clientes entram na Tarefa 3 (design.md §3). Por ora,
-// só as constantes do formato (Seção 5 do plano; ADR-0005), compartilhadas com
-// o núcleo Rust (apps/desktop/src-tauri).
+// Tarefa 3 (F1-1): a interface PlotFastHost, os tipos do modelo, o BrowserHost
+// (em memória) e a bateria de teste de contrato. O TauriHost (contra o núcleo
+// Rust) entra na Tarefa 7; a persistência SQLite, nas Tarefas 5–8.
 
 /** `application_id` do arquivo `.plotfast` — "PLFT" em ASCII (0x504C4654). */
 export const PLOTFAST_APPLICATION_ID = 0x504c_4654;
@@ -18,3 +17,31 @@ export const PLOTFAST_EXTENSIONS = {
   preset: ".plotfast-preset.json",
   module: ".plotfast-module",
 } as const;
+
+export type {
+  MeasurementNode,
+  ProjectHandle,
+  ProjectTree,
+  SampleNode,
+} from "./model.js";
+
+export type {
+  AddSampleCommand,
+  Command,
+  CommandResult,
+  HistoryState,
+  OpenErrorCode,
+  OpenResult,
+  PlotFastHost,
+  RecoveryReport,
+  RenameSampleCommand,
+  SetStepEnabledCommand,
+  UndoRedoResult,
+} from "./host.js";
+export { PlotFastHostError } from "./host.js";
+
+export { BrowserHost } from "./browser-host.js";
+export type { BrowserProjectSeed } from "./browser-host.js";
+
+export { runHostContract } from "./contract.js";
+export type { ContractSeed, HostFixture, TestApi } from "./contract.js";
