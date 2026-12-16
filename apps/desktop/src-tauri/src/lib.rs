@@ -6,26 +6,184 @@
 //! o desfazer/refazer e a recuperação entram nas Tarefas 6–8. O webview nunca
 //! fala SQL nem chama `invoke` fora da ponte (requirements.md R2; ADR-0001).
 
+pub mod history;
+pub mod png_export;
 pub mod project;
+pub mod recovery;
 pub mod schema;
 pub mod state;
+pub mod tree;
+
+use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::State;
 
 // Reexporta as constantes do formato pelo nível raiz do crate (compat).
 pub use schema::{PLOTFAST_APPLICATION_ID, PLOTFAST_SCHEMA_VERSION};
 
-/// Teste de ponte (como nos spikes F0-3/F0-4): confirma que o webview alcança o
-/// núcleo Rust. Os comandos de projeto (`open_project`, `apply_command`, …)
-/// entram nas Tarefas 5–8.
+/// Teste básico da ponte para confirmar que o webview alcança o núcleo Rust.
 #[tauri::command]
 fn ping() -> String {
     "pong".to_string()
+}
+
+#[tauri::command]
+fn open_project(
+    state: State<'_, state::ProjectRegistry>,
+    path: String,
+) -> Result<tree::OpenResult, String> {
+    state.open_project(&path).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn close_project(state: State<'_, state::ProjectRegistry>, handle: String) -> Result<(), String> {
+    state
+        .close_project(&handle)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn project_tree(
+    state: State<'_, state::ProjectRegistry>,
+    handle: String,
+) -> Result<tree::ProjectTree, String> {
+    let hot = state
+        .get(&handle)
+        .ok_or_else(|| "projeto não está aberto".to_string())?;
+    hot.with_conn(|conn| tree::build_tree(conn).map_err(|error| error.to_string()))
+}
+
+/// Transmite os bytes do bloco solicitado em um payload IPC cru.
+#[tauri::command]
+fn read_chunk(
+    state: State<'_, state::ProjectRegistry>,
+    handle: String,
+    dataset_id: String,
+    chunk_index: i64,
+    on_chunk: Channel<InvokeResponseBody>,
+) -> Result<(), String> {
+    let hot = state
+        .get(&handle)
+        .ok_or_else(|| "projeto não está aberto".to_string())?;
+    let bytes = hot
+        .with_conn(|conn| tree::read_dataset_chunk(conn, &dataset_id, chunk_index))
+        .map_err(|error| error.to_string())?;
+    on_chunk
+        .send(InvokeResponseBody::Raw(bytes))
+        .map_err(|error| error.to_string())
+}
+
+/// Rasteriza SVG validado e retorna o PNG pelo canal IPC binário cru.
+#[tauri::command]
+fn export_png(
+    svg: String,
+    width: Option<u32>,
+    height: Option<u32>,
+    dpi: Option<f32>,
+    on_png: Channel<InvokeResponseBody>,
+) -> Result<(), png_export::PngExportError> {
+    let bytes = png_export::rasterize_svg(&svg, width, height, dpi)?;
+    on_png
+        .send(InvokeResponseBody::Raw(bytes))
+        .map_err(|error| png_export::PngExportError::IpcSendFailed(error.to_string()))
+}
+
+// O armazenamento e a semântica do histórico vivem em history.rs; estes
+// comandos mantêm o handle opaco da conexão quente no registro.
+#[tauri::command]
+fn apply_command(
+    state: State<'_, state::ProjectRegistry>,
+    handle: String,
+    cmd: serde_json::Value,
+) -> Result<history::CommandResult, String> {
+    let hot = state
+        .get(&handle)
+        .ok_or_else(|| "projeto não está aberto".to_string())?;
+    if hot.is_read_only() {
+        return Err("projeto está somente leitura".into());
+    }
+    let command: history::Command = serde_json::from_value(cmd).map_err(|e| e.to_string())?;
+    hot.with_conn_mut(|conn| history::apply_command(conn, &command).map_err(|e| e.to_string()))
+}
+#[tauri::command]
+fn undo(
+    state: State<'_, state::ProjectRegistry>,
+    handle: String,
+) -> Result<history::UndoRedoResult, String> {
+    let hot = state
+        .get(&handle)
+        .ok_or_else(|| "projeto não está aberto".to_string())?;
+    if hot.is_read_only() {
+        return Err("projeto está somente leitura".into());
+    }
+    hot.with_conn_mut(|conn| history::undo(conn).map_err(|e| e.to_string()))
+}
+#[tauri::command]
+fn redo(
+    state: State<'_, state::ProjectRegistry>,
+    handle: String,
+) -> Result<history::UndoRedoResult, String> {
+    let hot = state
+        .get(&handle)
+        .ok_or_else(|| "projeto não está aberto".to_string())?;
+    if hot.is_read_only() {
+        return Err("projeto está somente leitura".into());
+    }
+    hot.with_conn_mut(|conn| history::redo(conn).map_err(|e| e.to_string()))
+}
+#[tauri::command]
+fn history_state(
+    state: State<'_, state::ProjectRegistry>,
+    handle: String,
+) -> Result<history::HistoryState, String> {
+    let hot = state
+        .get(&handle)
+        .ok_or_else(|| "projeto não está aberto".to_string())?;
+    hot.with_conn(|conn| history::history_state(conn).map_err(|e| e.to_string()))
+}
+
+#[tauri::command]
+fn create_checkpoint(
+    state: State<'_, state::ProjectRegistry>,
+    handle: String,
+    name: String,
+) -> Result<i64, String> {
+    let hot = state
+        .get(&handle)
+        .ok_or_else(|| "projeto não está aberto".to_string())?;
+    if hot.is_read_only() {
+        return Err("projeto está somente leitura".into());
+    }
+    hot.with_conn_mut(|conn| {
+        history::create_checkpoint(conn, &name).map_err(|error| error.to_string())
+    })
+}
+#[tauri::command]
+fn recovery_report(
+    state: State<'_, state::ProjectRegistry>,
+    handle: String,
+) -> Option<recovery::RecoveryReport> {
+    state.recovery_report(&handle)
 }
 
 /// Ponto de entrada da aplicação Tauri. Mantido fino: só registra os comandos
 /// que a ponte chama. Sem plugins de rede/shell nesta fase (§7).
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![ping])
+        .manage(state::ProjectRegistry::new())
+        .invoke_handler(tauri::generate_handler![
+            ping,
+            open_project,
+            close_project,
+            project_tree,
+            read_chunk,
+            export_png,
+            apply_command,
+            undo,
+            redo,
+            history_state,
+            create_checkpoint,
+            recovery_report
+        ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o aplicativo Tauri do PlotFast Desktop");
 }

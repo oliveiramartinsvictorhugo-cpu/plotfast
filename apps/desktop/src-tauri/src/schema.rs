@@ -102,7 +102,9 @@ pub fn create_schema(conn: &Connection) -> Result<()> {
             ts TEXT,
             command TEXT,
             patch_json TEXT,
-            inverse_json TEXT
+            inverse_json TEXT,
+            command_hash TEXT,
+            inverse_hash TEXT
         );
         -- Ponteiro durável de desfazer/refazer: nº de comandos ativos (R5.4). O
         -- redo são os comandos de seq acima do cursor ainda não descartados.
@@ -117,6 +119,13 @@ pub fn create_schema(conn: &Connection) -> Result<()> {
             seq INTEGER REFERENCES history(seq),
             created_at TEXT
         );
+        -- Marcador durável de sessão: 1 significa que a última instância não
+        -- concluiu close_project; a recuperação então executa integrity_check.
+        CREATE TABLE app_state (
+            id INTEGER PRIMARY KEY CHECK (id = 0),
+            session_open INTEGER NOT NULL CHECK (session_open IN (0, 1))
+        );
+        INSERT INTO app_state (id, session_open) VALUES (0, 0);
         "#,
     )
 }
@@ -141,6 +150,7 @@ mod tests {
             "history",
             "history_cursor",
             "checkpoint_mark",
+            "app_state",
         ];
         for t in expected {
             let n: i64 = conn

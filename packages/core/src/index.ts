@@ -1,8 +1,7 @@
 // @plotfast/core — modelo de dados .plotfast + ponte PlotFastHost (lado TS).
 //
 // Tarefa 3 (F1-1): a interface PlotFastHost, os tipos do modelo, o BrowserHost
-// (em memória) e a bateria de teste de contrato. O TauriHost (contra o núcleo
-// Rust) entra na Tarefa 7; a persistência SQLite, nas Tarefas 5–8.
+// (em memória), TauriHost e a bateria compartilhada de teste de contrato.
 
 /** `application_id` do arquivo `.plotfast` — "PLFT" em ASCII (0x504C4654). */
 export const PLOTFAST_APPLICATION_ID = 0x504c_4654;
@@ -33,6 +32,8 @@ export type {
   OpenErrorCode,
   OpenResult,
   PlotFastHost,
+  PngExportHost,
+  PngExportRequest,
   RecoveryReport,
   RenameSampleCommand,
   SetStepEnabledCommand,
@@ -42,6 +43,8 @@ export { PlotFastHostError } from "./host.js";
 
 export { BrowserHost } from "./browser-host.js";
 export type { BrowserProjectSeed } from "./browser-host.js";
+export { TauriHost } from "./tauri-host.js";
+export type { TauriBridge } from "./tauri-host.js";
 
 export { runHostContract } from "./contract.js";
 export type { ContractSeed, HostFixture, TestApi } from "./contract.js";

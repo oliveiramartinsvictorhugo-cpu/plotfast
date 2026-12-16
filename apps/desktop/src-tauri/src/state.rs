@@ -13,14 +13,13 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use rusqlite::Connection;
 
-use crate::project::{
-    checkpoint_truncate, open_with_wal, read_application_id, read_user_version,
-    resolve_schema_mode, OpenError, SchemaTooNew,
-};
-use crate::schema::PLOTFAST_APPLICATION_ID;
+use crate::project::{checkpoint_truncate, OpenError, SchemaTooNew};
+use crate::recovery::{end_session, RecoveryReport};
+use crate::tree::{build_tree, open_validated, OpenResult};
 
 /// Identificador opaco de um projeto aberto, mapeado à sua conexão quente. O
 /// webview nunca segura a conexão nem o caminho depois de abrir (ponte, R2).
@@ -33,6 +32,7 @@ pub struct HotConnection {
     conn: Mutex<Connection>,
     path: PathBuf,
     read_only: bool,
+    recovery_report: Option<RecoveryReport>,
 }
 
 impl HotConnection {
@@ -89,30 +89,41 @@ impl ProjectRegistry {
     /// o modo pelo `user_version` (esquema mais novo → somente leitura, R3.4).
     /// **Não** roda `integrity_check` (caminho feliz; recuperação na Tarefa 8)
     /// nem monta a árvore (Tarefa 6). Devolve o handle recém-criado.
-    pub fn open_project(&self, path: &str) -> Result<OpenedProject, OpenError> {
-        let conn = open_with_wal(path)?;
-
-        if read_application_id(&conn)? != PLOTFAST_APPLICATION_ID {
-            return Err(OpenError::NotPlotfast);
+    pub fn open_project(&self, path: &str) -> Result<OpenResult, OpenError> {
+        let started = Instant::now();
+        // A validação acontece antes de PRAGMAs de escrita; esquema futuro
+        // permanece somente leitura e recebe aviso.
+        let mut open_guard = self.open.lock().expect("mutex do registro envenenado");
+        if open_guard
+            .values()
+            .any(|hot| hot.path() == std::path::Path::new(path))
+        {
+            return Err(OpenError::ProjectAlreadyOpen);
         }
-        let user_version = read_user_version(&conn)?;
-        // Esquema mais novo abre em SOMENTE LEITURA com aviso (não é erro fatal,
-        // design.md §5.2; espelha o `readOnly` do contrato TS, Tarefa 3).
-        let mode = resolve_schema_mode(user_version);
+        let (conn, mode, recovery_report) = open_validated(path)?;
+        let tree = match build_tree(&conn) {
+            Ok(tree) => tree,
+            Err(error) => {
+                if !mode.read_only {
+                    let _ = end_session(&conn);
+                }
+                return Err(OpenError::Sqlite(error));
+            }
+        };
 
         let hot = Arc::new(HotConnection {
             conn: Mutex::new(conn),
             path: PathBuf::from(path),
             read_only: mode.read_only,
+            recovery_report,
         });
 
         let handle = self.alloc_handle();
-        self.open
-            .lock()
-            .expect("mutex do registro envenenado")
-            .insert(handle.clone(), hot);
-        Ok(OpenedProject {
+        open_guard.insert(handle.clone(), hot);
+        Ok(OpenResult {
             handle,
+            tree,
+            open_ms: started.elapsed().as_secs_f64() * 1000.0,
             read_only: mode.read_only,
             too_new: mode.too_new,
         })
@@ -127,18 +138,25 @@ impl ProjectRegistry {
             .cloned()
     }
 
+    pub fn recovery_report(&self, handle: &str) -> Option<RecoveryReport> {
+        self.get(handle).and_then(|hot| hot.recovery_report.clone())
+    }
+
     /// Fecha um projeto: faz `wal_checkpoint(TRUNCATE)` e remove do registro,
     /// liberando a conexão (não vaza ao abrir outro projeto — R3.5). Idempotente.
     pub fn close_project(&self, handle: &str) -> Result<(), OpenError> {
-        let hot = self
-            .open
-            .lock()
-            .expect("mutex do registro envenenado")
-            .remove(handle);
-        if let Some(hot) = hot {
+        let mut open = self.open.lock().expect("mutex do registro envenenado");
+        if let Some(hot) = open.get(handle).cloned() {
             // Checkpoint só se houver escrita pendente; em somente leitura não
             // há o que consolidar, mas o TRUNCATE é inócuo.
-            hot.with_conn(checkpoint_truncate)?;
+            if !hot.is_read_only() {
+                hot.with_conn(|conn| {
+                    end_session(conn)?;
+                    checkpoint_truncate(conn)?;
+                    Ok::<(), OpenError>(())
+                })?;
+            }
+            open.remove(handle);
             // `hot` é descartado aqui: se for o último Arc, a Connection fecha.
         }
         Ok(())
@@ -162,7 +180,7 @@ impl ProjectRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::{write_header, OpenError};
+    use crate::project::{open_with_wal, write_header, OpenError};
     use crate::schema::{create_schema, PLOTFAST_SCHEMA_VERSION};
 
     fn tmp(name: &str) -> String {
@@ -289,6 +307,75 @@ mod tests {
         let hot = reg.get(&opened.handle).unwrap();
         assert!(hot.is_read_only());
         reg.close_project(&opened.handle).unwrap();
+        cleanup(&path);
+    }
+
+    #[test]
+    fn history_and_cursor_survive_close_and_reopen() {
+        let path = tmp("history-reopen");
+        make_project(&path, PLOTFAST_SCHEMA_VERSION);
+        let registry = ProjectRegistry::new();
+        let opened = registry.open_project(&path).unwrap();
+        let hot = registry.get(&opened.handle).unwrap();
+        hot.with_conn_mut(|conn| {
+            crate::history::apply_command(
+                conn,
+                &crate::history::Command::AddSample {
+                    id: "durable".into(),
+                    name: "Persistida".into(),
+                    formula: None,
+                },
+            )
+            .unwrap();
+        });
+        registry.close_project(&opened.handle).unwrap();
+
+        let reopened = registry.open_project(&path).unwrap();
+        assert_eq!(reopened.tree.sample_count, 1);
+        let hot = registry.get(&reopened.handle).unwrap();
+        assert_eq!(
+            hot.with_conn(crate::history::history_state)
+                .unwrap()
+                .position,
+            1
+        );
+        hot.with_conn_mut(crate::history::undo).unwrap();
+        assert_eq!(
+            hot.with_conn(crate::history::history_state)
+                .unwrap()
+                .position,
+            0
+        );
+        hot.with_conn_mut(crate::history::redo).unwrap();
+        assert_eq!(
+            hot.with_conn(crate::history::history_state)
+                .unwrap()
+                .position,
+            1
+        );
+        registry.close_project(&reopened.handle).unwrap();
+        cleanup(&path);
+    }
+
+    #[test]
+    fn recovery_report_is_present_only_for_interrupted_session_marker() {
+        let path = tmp("dirty-session");
+        make_project(&path, PLOTFAST_SCHEMA_VERSION);
+        {
+            let conn = open_with_wal(&path).unwrap();
+            conn.execute("UPDATE app_state SET session_open=1 WHERE id=0", [])
+                .unwrap();
+        }
+        let registry = ProjectRegistry::new();
+        let opened = registry.open_project(&path).unwrap();
+        let report = registry.recovery_report(&opened.handle).unwrap();
+        assert!(report.integrity_ok);
+        assert_eq!(report.history_count, 0);
+        assert!(report.last_committed_seq.is_none());
+        registry.close_project(&opened.handle).unwrap();
+        let clean_open = registry.open_project(&path).unwrap();
+        assert!(registry.recovery_report(&clean_open.handle).is_none());
+        registry.close_project(&clean_open.handle).unwrap();
         cleanup(&path);
     }
 }

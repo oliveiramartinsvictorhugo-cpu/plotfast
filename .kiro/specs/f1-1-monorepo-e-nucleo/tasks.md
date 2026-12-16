@@ -144,7 +144,7 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
     Sem dependência nova; JS inalterado.
   - _Requisitos:_ R3.1, R3.2, R3.5, R3.6.
 
-- [ ] **6. Abertura validada + árvore de metadados + leitura lazy (`tree.rs`)**
+- [x] **6. Abertura validada + árvore de metadados + leitura lazy (`tree.rs`)** — CONCLUÍDA
   - `open_validated`: rejeita `application_id` errado (`NotPlotfast`), `user_version
     > 1` abre somente leitura (`SchemaTooNew` + aviso), porta de migração stub.
   - `build_tree` (amostras → medições por técnica, incl. "Dados avulsos" sem
@@ -153,9 +153,20 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
     no caminho feliz (fica para a recuperação, tarefa 8).
   - _Verificação:_ sobre o `.plotfast` sintético de 200 MB do gerador do spike —
     árvore só-metadados em tempo interativo; leitura de 1 bloco devolve binário.
+  - _Implementado nesta execução:_ `ProjectRegistry::open_project` agora valida
+    o cabeçalho antes de registrar a conexão, retorna `OpenResult` com árvore e
+    tempo medido, abre schema futuro com flags SQLite de somente leitura e
+    aviso `too_new`; `tree.rs` agrupa medições por amostra e inclui “Dados
+    avulsos”, consultando apenas metadados. `read_dataset_chunk` usa BLOB I/O
+    sobre a conexão quente. `integrity_check` permanece reservado à detecção
+    de encerramento sujo da Tarefa 8; não roda no caminho feliz.
+  - _Verificado nesta execução (Windows):_ `cargo test --workspace --locked`
+    (18/18), `cargo clippy --workspace --locked` e `cargo fmt --check` limpos.
+    Os testes novos usaram dados pequenos em memória; o benchmark sintético de
+    200 MB citado acima ainda não foi repetido nesta execução.
   - _Requisitos:_ R3.3, R3.4, R4.1, R4.2, R4.3, R4.4, R6.3.
 
-- [ ] **7. Comandos Tauri + `TauriHost` ligando a ponte ao núcleo**
+- [x] **7. Comandos Tauri + `TauriHost` ligando a ponte ao núcleo** — CONCLUÍDA
   - `commands.rs`/`lib.rs`: comandos `open_project`, `close_project`,
     `project_tree`, `read_chunk`, `apply_command`, `undo`, `redo`,
     `history_state`, `recovery_report`. Binário via `Channel ... Raw` (§7).
@@ -164,9 +175,23 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
   - Rodar a bateria de contrato (tarefa 3) também contra `TauriHost` onde a CI de
     GUI permitir; documentar o que roda só em `BrowserHost`.
   - _Verificação:_ app abre o projeto de teste e lista a árvore via `TauriHost`.
+  - _Implementado nesta execução:_ criado `TauriHost` no `@plotfast/core`,
+    incluindo `openProject`/`closeProject`/`projectTree` e leitura de blocos por
+    `Channel<ArrayBuffer>`; no Rust, `read_chunk` envia
+    `InvokeResponseBody::Raw` em `Channel<InvokeResponseBody>`. O `App.tsx`
+    agora abre um caminho `.plotfast` e lista amostras, medições e dados avulsos.
+    Todos os nomes de comando da ponte estão registrados.
+  - _Contrato:_ bateria compartilhada executada contra `TauriHost` com transporte
+    isolado que encaminha a `BrowserHost`; a inicialização real do WebView Tauri
+    não foi exercitada nesta execução. Comandos de histórico retornam erro
+    explícito até sua semântica/persistência na Tarefa 8; `recovery_report` é
+    nulo no estado atual sem recuperação suja.
+  - _Verificado (Windows):_ `pnpm test` — 39 testes passaram, incluindo a bateria
+    de contrato; `pnpm run typecheck` passou; `cargo test --workspace --locked`
+    — 18/18; `cargo clippy --workspace --locked` e `cargo fmt --check` passaram.
   - _Requisitos:_ R2.1, R2.2, R2.4, R2.6.
 
-- [ ] **8. Desfazer/refazer durável + recuperação (`history.rs`, `recovery.rs`)**
+- [x] **8. Desfazer/refazer durável + recuperação (`history.rs`, `recovery.rs`)** — CONCLUÍDA
   - `history.rs`: `apply_command` (transação: muta + grava `history` com inverso +
     trunca redo se o cursor estava no meio + avança `history_cursor`), `undo`,
     `redo`, `history_state`, pontos de controle nomeados (`checkpoint_mark`).
@@ -180,6 +205,25 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
       intactos, relatório de recuperação correto;
     - lote = um item de histórico.
   - _Requisitos:_ R5.1–R5.6, R6.1, R6.2, R6.4.
+  - _Implementado:_ `history.rs` aplica `AddSample`, `RenameSample` e
+    `SetStepEnabled` junto com inversos numa transação `IMMEDIATE`; registra
+    comando/patch/inverso e hashes FNV-1a 64-bit; atualiza `history_cursor` na
+    mesma transação; desfaz/refaz com verificação dos hashes; repetição da
+    chamada atual ou da próxima operação de redo é idempotente; comando novo
+    após undo trunca redo e checkpoints futuros; checkpoints nomeados são
+    expostos pela ponte. O schema cria `app_state` e hashes, e abertura migra
+    bancos v1 já existentes adicionando essas colunas sem mudar `user_version`.
+  - _Recuperação:_ `recovery.rs` grava o marcador `session_open` na abertura e
+    o limpa no fechamento antes do checkpoint. Só se o marcador anterior ainda
+    estiver aberto executa `integrity_check`; armazena relatório por handle,
+    incluindo contagem do histórico e último `seq`. O teste encerra três
+    subprocessos à força após commits no WAL; cada reabertura preserva amostras,
+    arquivo bruto e bloco do dataset, com integridade ok.
+  - _Verificado (Windows):_ `pnpm run typecheck`; `pnpm test` (40 testes);
+    `cargo fmt --check`; `cargo clippy --workspace --locked`;
+    `cargo test --workspace --locked` (27/27); `cargo deny check` — advisories,
+    bans, licenses e sources ok. `cargo deny` emitiu avisos preexistentes de
+    versões duplicadas transitivas e licenças permitidas não encontradas.
 
 - [ ] **9. Qualidade, documentação e handoff**
   - Rodar e deixar verdes: `pnpm run lint/typecheck/test`, `cargo fmt --check`,

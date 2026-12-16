@@ -1,88 +1,65 @@
-// Casca mínima do PlotFast Desktop (Tarefa 4, F1-1).
-//
-// A interface fala com o núcleo SÓ pela ponte `PlotFastHost` (ADR-0001). Nesta
-// tarefa a implementação é o `BrowserHost` (em memória); o `TauriHost` (contra
-// o núcleo Rust) entra na Tarefa 7, trocando só a implementação injetada aqui.
-// Nenhuma chamada `invoke` direta — é o que torna a troca de runtime barata.
-
-import { BrowserHost, type PlotFastHost, type ProjectTree } from "@plotfast/core";
+import { TauriHost, type PlotFastHost, type ProjectTree } from "@plotfast/core";
 import { useEffect, useState } from "react";
 
-/** Monta um host de demonstração com um projeto semeado em memória. */
-function makeDemoHost(): { host: PlotFastHost; path: string } {
-  const host = new BrowserHost();
-  const path = "mem://demo.plotfast";
-  host.seed(path, {
-    samples: [
-      { id: "s1", name: "Amostra demo", formula: "Fe2O3" },
-      { id: "s2", name: "Branco" },
-    ],
-    looseMeasurements: [
-      {
-        id: "m-loose",
-        technique: "Generic",
-        instrumentProfile: null,
-        acquiredAt: null,
-        datasetId: null,
-        nRows: null,
-        nChunks: null,
-      },
-    ],
-  });
-  return { host, path };
-}
+const host: PlotFastHost = new TauriHost();
 
 export function App(): React.JSX.Element {
+  const [path, setPath] = useState("");
+  const [handle, setHandle] = useState<string | null>(null);
   const [tree, setTree] = useState<ProjectTree | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    const { host, path } = makeDemoHost();
-    let handle: string | null = null;
-    host
-      .openProject(path)
-      .then((opened) => {
-        handle = opened.handle;
-        setTree(opened.tree);
-      })
-      .catch((e: unknown) => {
-        setError(e instanceof Error ? e.message : String(e));
-      });
-    return () => {
-      if (handle !== null) {
-        void host.closeProject(handle);
-      }
-    };
-  }, []);
+  useEffect(() => () => {
+    if (handle !== null) void host.closeProject(handle);
+  }, [handle]);
+
+  async function openProject(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    setTree(null);
+    if (handle !== null) {
+      await host.closeProject(handle).catch(() => undefined);
+      setHandle(null);
+    }
+    try {
+      const opened = await host.openProject(path.trim());
+      setHandle(opened.handle);
+      setTree(opened.tree);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <main className="app">
       <h1>PlotFast Desktop</h1>
-      <p className="subtitle">
-        Casca mínima (F1-1, Tarefa 4). A interface fala com o núcleo pela ponte
-        <code> PlotFastHost</code>.
-      </p>
-
+      <p className="subtitle">Abra um projeto <code>.plotfast</code> pela ponte PlotFastHost.</p>
+      <form className="open-form" onSubmit={(event) => void openProject(event)}>
+        <label htmlFor="project-path">Caminho do projeto</label>
+        <input id="project-path" value={path} onChange={(event) => setPath(event.target.value)} required />
+        <button type="submit" disabled={busy}>{busy ? "Abrindo…" : "Abrir projeto"}</button>
+      </form>
       {error !== null && <p className="error">Erro ao abrir o projeto: {error}</p>}
-
       {tree !== null && (
         <section className="tree">
-          <h2>
-            Projeto demo — {tree.sampleCount} amostra(s), {tree.measurementCount}{" "}
-            medição(ões)
-          </h2>
+          <h2>{tree.sampleCount} amostra(s), {tree.measurementCount} medição(ões)</h2>
           <ul>
-            {tree.samples.map((s) => (
-              <li key={s.id}>
-                <strong>{s.name}</strong>
-                {s.formula !== null ? ` (${s.formula})` : ""}
+            {tree.samples.map((sample) => (
+              <li key={sample.id}>
+                <strong>{sample.name}</strong>{sample.formula !== null ? ` (${sample.formula})` : ""}
+                {sample.measurements.length > 0 && <ul>{sample.measurements.map((measurement) => (
+                  <li key={measurement.id}>{measurement.technique} · {measurement.id}</li>
+                ))}</ul>}
               </li>
             ))}
             {tree.looseMeasurements.length > 0 && (
-              <li>
-                <em>Dados avulsos</em>: {tree.looseMeasurements.length} medição(ões)
-                sem amostra
-              </li>
+              <li><em>Dados avulsos</em><ul>{tree.looseMeasurements.map((measurement) => (
+                <li key={measurement.id}>{measurement.technique} · {measurement.id}</li>
+              ))}</ul></li>
             )}
           </ul>
         </section>

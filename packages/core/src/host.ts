@@ -87,6 +87,24 @@ export interface RecoveryReport {
   message: string;
 }
 
+/** SVG export payload and exactly one output-sizing mode (pixel pair or DPI). */
+export type PngExportRequest = Readonly<{
+  svg: string;
+  width: number;
+  height: number;
+  dpi?: never;
+}> | Readonly<{
+  svg: string;
+  width?: never;
+  height?: never;
+  dpi: number;
+}>;
+
+/** Narrow binary export boundary implemented by Tauri and isolated host fakes. */
+export interface PngExportHost {
+  exportPng(request: PngExportRequest): Promise<Uint8Array>;
+}
+
 // --- Erros tipados da abertura (R3.3) --------------------------------------
 
 export type OpenErrorCode = "NotPlotfast" | "IntegrityFailed" | "SchemaTooNew";
@@ -121,6 +139,7 @@ export interface PlotFastHost {
   undo(handle: ProjectHandle): Promise<UndoRedoResult>;
   redo(handle: ProjectHandle): Promise<UndoRedoResult>;
   historyState(handle: ProjectHandle): Promise<HistoryState>;
+  createCheckpoint(handle: ProjectHandle, name: string): Promise<number>;
 
   // Recuperação.
   recoveryReport(handle: ProjectHandle): Promise<RecoveryReport | null>;

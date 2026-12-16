@@ -12,5 +12,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.9.0"
   }
 }

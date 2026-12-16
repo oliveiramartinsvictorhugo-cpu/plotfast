@@ -15,6 +15,7 @@ use std::fmt;
 
 use rusqlite::blob::Blob;
 use rusqlite::wal::CheckpointMode;
+use rusqlite::OpenFlags;
 use rusqlite::{Connection, MAIN_DB};
 
 use crate::schema::{PLOTFAST_APPLICATION_ID, PLOTFAST_SCHEMA_VERSION};
@@ -28,6 +29,8 @@ use crate::schema::{PLOTFAST_APPLICATION_ID, PLOTFAST_SCHEMA_VERSION};
 pub enum OpenError {
     /// `application_id` não corresponde a um `.plotfast`.
     NotPlotfast,
+    /// O mesmo arquivo já está aberto neste registro.
+    ProjectAlreadyOpen,
     /// `PRAGMA integrity_check` != "ok" (rodado só após encerramento sujo).
     /// Construída pela recuperação (Tarefa 8); declarada aqui para o tipo ser
     /// estável desde já.
@@ -43,6 +46,7 @@ impl fmt::Display for OpenError {
             OpenError::NotPlotfast => {
                 write!(f, "o arquivo não é um projeto .plotfast (application_id)")
             }
+            OpenError::ProjectAlreadyOpen => write!(f, "o projeto já está aberto"),
             OpenError::IntegrityFailed => {
                 write!(f, "falha de integridade do projeto (integrity_check)")
             }
@@ -74,6 +78,22 @@ pub fn open_with_wal(path: &str) -> Result<Connection, OpenError> {
     debug_assert_eq!(mode.to_lowercase(), "wal");
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     Ok(conn)
+}
+
+/// Abre um arquivo existente sem alterar seu cabeçalho antes da validação.
+pub fn open_existing(path: &str) -> Result<Connection, OpenError> {
+    Ok(Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?)
+}
+
+/// Abre um esquema futuro estritamente em somente leitura.
+pub fn open_read_only(path: &str) -> Result<Connection, OpenError> {
+    Ok(Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?)
 }
 
 /// Grava o `application_id` e o `user_version` (esquema) no cabeçalho. Chamado
@@ -126,7 +146,8 @@ pub struct SchemaMode {
 }
 
 /// Detalhe do aviso de esquema mais novo (migração só para frente).
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SchemaTooNew {
     pub found: i32,
     pub supported: i32,

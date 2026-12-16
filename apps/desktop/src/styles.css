@@ -17,6 +17,23 @@ body {
   color: #666;
 }
 
+.open-form {
+  display: grid;
+  gap: 0.6rem;
+  max-width: 42rem;
+  margin: 1.5rem 0;
+}
+
+.open-form input {
+  min-width: 0;
+  padding: 0.55rem 0.7rem;
+}
+
+.open-form button {
+  justify-self: start;
+  padding: 0.5rem 0.9rem;
+}
+
 .error {
   color: #b00020;
 }

@@ -232,6 +232,15 @@ export class BrowserHost implements PlotFastHost {
     };
   }
 
+  async createCheckpoint(handle: ProjectHandle, name: string): Promise<number> {
+    const state = this.get(handle);
+    this.assertWritable(state);
+    const seq = state.cursor === 0 ? 0 : state.history[state.cursor - 1]?.seq ?? 0;
+    state.checkpoints = state.checkpoints.filter((mark) => mark.name !== name);
+    state.checkpoints.push({ name, seq });
+    return state.cursor;
+  }
+
   async recoveryReport(handle: ProjectHandle): Promise<RecoveryReport | null> {
     return this.get(handle).recovery;
   }
