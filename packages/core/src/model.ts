@@ -8,6 +8,52 @@
 /** Identificador opaco de um projeto aberto (mapeado à conexão quente no núcleo). */
 export type ProjectHandle = string;
 
+export type TextEncoding = "utf-8" | "latin1";
+export type TextDelimiter = "," | ";" | "\t";
+export type DecimalSeparator = "." | ",";
+export type DatasetColumnType = "numeric" | "text";
+
+/** Metadata only; array values stay in versioned binary dataset chunks. */
+export interface DatasetColumn {
+  id: string;
+  nameShort: string;
+  nameLong: string;
+  unit: string | null;
+  comment: string | null;
+  role: "unassigned";
+  dataType: DatasetColumnType;
+}
+
+export interface TextImportOptions {
+  encoding: TextEncoding;
+  delimiter: TextDelimiter;
+  decimalSeparator: DecimalSeparator;
+  headerLine: number | null;
+}
+
+/** Small, JSON-safe metadata for an import; source and data blocks use raw IPC. */
+export interface ImportTextDatasetCommand {
+  kind: "ImportTextDataset";
+  sessionId: string;
+  rawFileId: string;
+  datasetId: string;
+  measurementId: string;
+  sourceName: string;
+  sha256: string;
+  sizeBytes: number;
+  options: TextImportOptions;
+  columns: DatasetColumn[];
+  nRows: number;
+  nChunks: number;
+}
+
+export interface ImportTextDatasetSession {
+  command: ImportTextDatasetCommand;
+  chunkSizes: number[];
+}
+
+export type ImportChunkStream = "raw" | "dataset";
+
 /**
  * Nó de medição na árvore do explorador (só metadados; sem arrays).
  * Promovido de `spikes/f0-4-sqlite-200mb/src/projectHost.ts`.
@@ -20,6 +66,11 @@ export interface MeasurementNode {
   datasetId: string | null;
   nRows: number | null;
   nChunks: number | null;
+  /** Versioned tabular metadata for a generic imported dataset. */
+  datasetRevision?: number | null;
+  columns?: DatasetColumn[] | null;
+  /** Null inclusion mask means every row is included. */
+  hasInclusionMask?: boolean;
 }
 
 /** Nó de amostra na árvore (Seção 5: toda medição pertence a uma amostra…). */

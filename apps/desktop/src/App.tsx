@@ -3,6 +3,7 @@ import { TauriHost, type HistoryState, type ProjectTree } from "@plotfast/core";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { StorageLike } from "@plotfast/ui";
 import { FigureEditor } from "./FigureEditor.js";
+import { TextImportWizard } from "./TextImportWizard.js";
 import { DesktopFigureAdapter } from "./figure-adapter.js";
 import {
   loadWorkspaceLayout,
@@ -100,13 +101,16 @@ function Explorer({ tree, onOpenFigure }: { tree: ProjectTree | null; onOpenFigu
 }
 
 function HomePanel({
-  path, setPath, busy, error, onSubmit,
+  path, setPath, busy, error, onSubmit, handle, readOnly, onImported,
 }: {
   path: string;
   setPath: (path: string) => void;
   busy: boolean;
   error: string | null;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+  handle: string | null;
+  readOnly: boolean;
+  onImported: () => Promise<void>;
 }): React.JSX.Element {
   return (
     <section className="home-panel">
@@ -115,6 +119,7 @@ function HomePanel({
         <h1>PlotFast Desktop</h1>
         <p>Organize dados, explore figuras e prepare análises em um único espaço de trabalho.</p>
       </div>
+      <TextImportWizard host={host} handle={handle} readOnly={readOnly} onImported={onImported} />
       <div className="home-card">
         <h2>Abrir projeto</h2>
         <p>Continue um projeto científico local <code>.plotfast</code>.</p>
@@ -177,6 +182,9 @@ interface WorkspacePanelContextValue {
   tree: ProjectTree | null;
   figureAdapter: DesktopFigureAdapter | null;
   onHistoryChange: (history: HistoryState) => void;
+  handle: string | null;
+  readOnly: boolean;
+  onImported: () => Promise<void>;
 }
 
 const WorkspacePanelContext = createContext<WorkspacePanelContextValue | null>(null);
@@ -190,7 +198,8 @@ function useWorkspacePanelContext(): WorkspacePanelContextValue {
 function HomeDockPanel(): React.JSX.Element {
   const context = useWorkspacePanelContext();
   return <HomePanel path={context.path} setPath={context.setPath} busy={context.busy}
-    error={context.error} onSubmit={context.onSubmit} />;
+    error={context.error} onSubmit={context.onSubmit} handle={context.handle}
+    readOnly={context.readOnly} onImported={context.onImported} />;
 }
 
 function FigureDockPanel(): React.JSX.Element {
@@ -224,6 +233,7 @@ const WORKSPACE_COMPONENTS = {
 export function App(): React.JSX.Element {
   const [path, setPath] = useState("");
   const [handle, setHandle] = useState<string | null>(null);
+  const [readOnly, setReadOnly] = useState(false);
   const [tree, setTree] = useState<ProjectTree | null>(null);
   const [figureAdapter, setFigureAdapter] = useState<DesktopFigureAdapter | null>(null);
   const [history, setHistory] = useState<HistoryState | null>(null);
@@ -277,6 +287,7 @@ export function App(): React.JSX.Element {
         throw cause;
       }
       setHandle(opened.handle);
+      setReadOnly(opened.readOnly);
       setTree(opened.tree);
       setFigureAdapter(figure);
       dockApi.current?.getPanel("figure")?.api.setActive();
@@ -287,6 +298,13 @@ export function App(): React.JSX.Element {
       setBusy(false);
     }
   }, [handle, path]);
+
+  const refreshTree = useCallback(async (): Promise<void> => {
+    if (handle === null) return;
+    setTree(await host.projectTree(handle));
+    const currentHistory = await host.historyState(handle);
+    setHistory(currentHistory);
+  }, [handle]);
 
   const activatePanel = useCallback((id: WorkspacePanelId): void => {
     if (dockApi.current === null) return;
@@ -347,8 +365,8 @@ export function App(): React.JSX.Element {
 
   const panelContext = useMemo<WorkspacePanelContextValue>(() => ({
     path, setPath, busy, error, onSubmit: (event) => { void openProject(event); },
-    tree, figureAdapter, onHistoryChange: setHistory,
-  }), [path, busy, error, openProject, tree, figureAdapter]);
+    tree, figureAdapter, onHistoryChange: setHistory, handle, readOnly, onImported: refreshTree,
+  }), [path, busy, error, openProject, tree, figureAdapter, handle, readOnly, refreshTree]);
 
   return (
     <main className={`app-shell explorer-${explorerCollapsed ? "collapsed" : "open"}`}>

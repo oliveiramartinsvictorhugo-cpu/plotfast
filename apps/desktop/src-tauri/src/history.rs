@@ -29,6 +29,19 @@ pub enum Command {
         from: Option<String>,
         to: Option<String>,
     },
+    ImportTextDataset {
+        session_id: String,
+        raw_file_id: String,
+        dataset_id: String,
+        measurement_id: String,
+        source_name: String,
+        sha256: String,
+        size_bytes: i64,
+        options: serde_json::Value,
+        columns: serde_json::Value,
+        n_rows: i64,
+        n_chunks: i64,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -55,6 +68,23 @@ enum Operation {
         id: String,
         from: Option<String>,
         to: Option<String>,
+    },
+    ImportTextDataset {
+        session_id: String,
+        raw_file_id: String,
+        dataset_id: String,
+        measurement_id: String,
+        source_name: String,
+        sha256: String,
+        size_bytes: i64,
+        options: serde_json::Value,
+        columns: serde_json::Value,
+        n_rows: i64,
+        n_chunks: i64,
+    },
+    SetDatasetActive {
+        dataset_id: String,
+        active: bool,
     },
 }
 
@@ -347,7 +377,14 @@ pub fn content_hash(conn: &Connection) -> Result<String, HistoryError> {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         rows
     };
-    let bytes = serde_json::to_vec(&(samples, steps, figures))
+    let datasets = {
+        let mut statement = conn.prepare("SELECT id, revision, active FROM dataset ORDER BY id")?;
+        let rows = statement.query_map([], |row| Ok((
+            row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?,
+        )))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        rows
+    };
+    let bytes = serde_json::to_vec(&(samples, steps, figures, datasets))
         .map_err(|error| HistoryError::InvalidOperation(error.to_string()))?;
     Ok(hash_bytes(&bytes))
 }
@@ -484,6 +521,70 @@ fn apply_operation(conn: &Connection, operation: &Operation) -> Result<Operation
                 to: current,
             }
         }
+        Operation::ImportTextDataset {
+            session_id, raw_file_id, dataset_id, measurement_id, source_name, sha256,
+            size_bytes, options, columns, n_rows, n_chunks,
+        } => {
+            if let Some(active) = conn.query_row(
+                "SELECT active FROM dataset WHERE id=?1", [dataset_id], |row| row.get::<_, i64>(0),
+            ).optional()? {
+                if active != 0 {
+                    return Err(HistoryError::InvalidOperation(format!("dataset já está ativo: {dataset_id}")));
+                }
+                conn.execute("UPDATE dataset SET active=1 WHERE id=?1", [dataset_id])?;
+                Operation::SetDatasetActive { dataset_id: dataset_id.clone(), active: false }
+            } else {
+                if *size_bytes < 0 || *n_rows < 0 || *n_chunks < 0
+                    || !sha256.strip_prefix("sha256:").is_some_and(|digest| {
+                        digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    })
+                    || !columns.is_array() || !options.is_object() {
+                    return Err(HistoryError::InvalidOperation("metadados de importação inválidos".into()));
+                }
+                if !crate::dataset_import::is_complete(conn, session_id, *n_chunks)? {
+                    return Err(HistoryError::InvalidOperation("transferência binária incompleta".into()));
+                }
+                let columns_json = to(columns)?;
+                let measurement_meta = to(&serde_json::json!({
+                    "sourceName": source_name,
+                    "sha256": sha256,
+                    "options": options,
+                    "importer": "text-delimited",
+                    "importerVersion": "1"
+                }))?;
+                conn.execute(
+                    "INSERT INTO measurement(id,sample_id,technique,instrument_profile,acquired_at,meta_json)
+                     VALUES (?1,NULL,'Genérica',NULL,NULL,?2)",
+                    params![measurement_id, measurement_meta],
+                )?;
+                if conn.execute(
+                    "INSERT INTO raw_file(id,measurement_id,name,sha256,size_bytes,storage,link_path,content)
+                     SELECT ?1,?2,?3,?4,?5,'embedded',NULL,raw_content
+                     FROM temp.pf_import_stage WHERE session_id=?6 AND raw_size=?5 AND raw_received=?5",
+                    params![raw_file_id, measurement_id, source_name, sha256, size_bytes, session_id],
+                )? != 1 {
+                    return Err(HistoryError::InvalidOperation("arquivo bruto da sessão não está completo".into()));
+                }
+                conn.execute(
+                    "INSERT INTO dataset(id,raw_file_id,importer,importer_version,columns_json,n_rows,n_chunks,chunk_bytes,revision,included_mask,active)
+                     VALUES (?1,?2,'text-delimited','1',?3,?4,?5,?6,1,NULL,1)",
+                    params![dataset_id, raw_file_id, columns_json, n_rows, n_chunks, crate::schema::CHUNK_BYTES as i64],
+                )?;
+                conn.execute(
+                    "INSERT INTO dataset_chunk(dataset_id,chunk_index,bytes)
+                     SELECT ?1,chunk_index,bytes FROM temp.pf_import_stage_chunk WHERE session_id=?2 ORDER BY chunk_index",
+                    params![dataset_id, session_id],
+                )?;
+                Operation::SetDatasetActive { dataset_id: dataset_id.clone(), active: false }
+            }
+        }
+        Operation::SetDatasetActive { dataset_id, active } => {
+            let previous: i64 = conn.query_row(
+                "SELECT active FROM dataset WHERE id=?1", [dataset_id], |row| row.get(0),
+            ).optional()?.ok_or_else(|| HistoryError::InvalidOperation(format!("dataset inexistente: {dataset_id}")))?;
+            conn.execute("UPDATE dataset SET active=?1 WHERE id=?2", params![if *active { 1_i64 } else { 0_i64 }, dataset_id])?;
+            Operation::SetDatasetActive { dataset_id: dataset_id.clone(), active: previous != 0 }
+        }
     };
     Ok(inverse)
 }
@@ -508,6 +609,22 @@ fn to_operation(command: &Command) -> Operation {
             id: id.clone(),
             from: from.clone(),
             to: to.clone(),
+        },
+        Command::ImportTextDataset {
+            session_id, raw_file_id, dataset_id, measurement_id, source_name, sha256,
+            size_bytes, options, columns, n_rows, n_chunks,
+        } => Operation::ImportTextDataset {
+            session_id: session_id.clone(),
+            raw_file_id: raw_file_id.clone(),
+            dataset_id: dataset_id.clone(),
+            measurement_id: measurement_id.clone(),
+            source_name: source_name.clone(),
+            sha256: sha256.clone(),
+            size_bytes: *size_bytes,
+            options: options.clone(),
+            columns: columns.clone(),
+            n_rows: *n_rows,
+            n_chunks: *n_chunks,
         },
     }
 }
@@ -793,5 +910,50 @@ mod tests {
         let state = history_state(&conn).unwrap();
         assert_eq!(state.checkpoints.len(), 1);
         assert_eq!(state.checkpoints[0].seq, 2);
+    }
+
+    #[test]
+    fn text_dataset_import_keeps_raw_bytes_and_toggles_only_derived_reference() {
+        let path = std::env::temp_dir().join(format!("plotfast-import-{}-{}.sqlite", std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let mut conn = Connection::open(&path).unwrap();
+        create_schema(&conn).unwrap();
+        let raw = b"X,Y\n1,2\n";
+        let chunk = b"PFDS\x01\x00\x01\x00\x00\x00\x02\x00\x00\x00";
+        let command = Command::ImportTextDataset {
+            session_id: "session-1".into(), raw_file_id: "raw-1".into(), dataset_id: "data-1".into(),
+            measurement_id: "measurement-1".into(), source_name: "values.csv".into(),
+            sha256: format!("sha256:{}", "a".repeat(64)), size_bytes: raw.len() as i64,
+            options: serde_json::json!({"encoding":"utf-8","delimiter":",","decimalSeparator":".","headerLine":1}),
+            columns: serde_json::json!([{"id":"x","nameShort":"x","nameLong":"X","unit":null,"comment":null,"role":"unassigned","dataType":"numeric"}]),
+            n_rows: 1, n_chunks: 1,
+        };
+        crate::dataset_import::begin(&conn, crate::dataset_import::BeginTextImportSession {
+            command: command.clone(), chunk_sizes: vec![chunk.len() as i64],
+        }).unwrap();
+        crate::dataset_import::write_chunk(&conn, crate::dataset_import::ImportChunkRequest {
+            handle: "unused".into(), session_id: "session-1".into(), stream: crate::dataset_import::ImportStream::Raw,
+            chunk_index: 0, offset: 0, bytes: raw.to_vec(),
+        }).unwrap();
+        crate::dataset_import::write_chunk(&conn, crate::dataset_import::ImportChunkRequest {
+            handle: "unused".into(), session_id: "session-1".into(), stream: crate::dataset_import::ImportStream::Dataset,
+            chunk_index: 0, offset: 0, bytes: chunk.to_vec(),
+        }).unwrap();
+        apply_command(&mut conn, &command).unwrap();
+        drop(conn);
+        let mut conn = Connection::open(&path).unwrap();
+        let stored: Vec<u8> = conn.query_row("SELECT content FROM raw_file WHERE id='raw-1'", [], |row| row.get(0)).unwrap();
+        assert_eq!(stored, raw);
+        assert_eq!(conn.query_row::<i64, _, _>("SELECT active FROM dataset WHERE id='data-1'", [], |row| row.get(0)).unwrap(), 1);
+        undo(&mut conn).unwrap();
+        assert_eq!(conn.query_row::<i64, _, _>("SELECT active FROM dataset WHERE id='data-1'", [], |row| row.get(0)).unwrap(), 0);
+        let stored_after_undo: Vec<u8> = conn.query_row("SELECT content FROM raw_file WHERE id='raw-1'", [], |row| row.get(0)).unwrap();
+        assert_eq!(stored_after_undo, raw);
+        redo(&mut conn).unwrap();
+        assert_eq!(conn.query_row::<i64, _, _>("SELECT active FROM dataset WHERE id='data-1'", [], |row| row.get(0)).unwrap(), 1);
+        let stored_chunk: Vec<u8> = conn.query_row("SELECT bytes FROM dataset_chunk WHERE dataset_id='data-1' AND chunk_index=0", [], |row| row.get(0)).unwrap();
+        assert_eq!(stored_chunk, chunk);
+        drop(conn);
+        std::fs::remove_file(path).unwrap();
     }
 }

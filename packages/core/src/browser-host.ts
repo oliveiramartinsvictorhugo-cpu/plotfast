@@ -8,6 +8,9 @@
 // à "versão leve" de navegador (ADR-0001).
 
 import type {
+  ImportChunkStream,
+  ImportTextDatasetCommand,
+  ImportTextDatasetSession,
   MeasurementNode,
   ProjectHandle,
   ProjectTree,
@@ -49,7 +52,7 @@ interface SeedSample {
   measurements?: MeasurementNode[];
 }
 
-const CURRENT_SCHEMA_VERSION = 1;
+const CURRENT_SCHEMA_VERSION = 2;
 
 /**
  * Operação reversível interna. O conjunto público `Command` (host.ts) é um
@@ -57,7 +60,21 @@ const CURRENT_SCHEMA_VERSION = 1;
  * exposto na interface (o webview não remove amostras por este caminho nesta
  * spec). Manter os inversos tipados evita casts.
  */
-type Op = Command | { kind: "RemoveSample"; id: string };
+type Op = Command | { kind: "RemoveSample"; id: string } | { kind: "SetDatasetActive"; datasetId: string; active: boolean };
+
+interface PendingTextImport {
+  command: ImportTextDatasetCommand;
+  rawBytes: Uint8Array;
+  rawReceived: number;
+  chunks: Uint8Array[];
+  chunkReceived: number[];
+}
+
+interface ImportedDataset {
+  command: ImportTextDatasetCommand;
+  chunks: ArrayBuffer[];
+  active: boolean;
+}
 
 interface HistoryEntry {
   seq: number;
@@ -74,6 +91,9 @@ interface ProjectState {
   steps: Map<string, boolean>;
   figures: Map<string, string>;
   chunks: Record<string, ArrayBuffer[]>;
+  pendingImports: Map<string, PendingTextImport>;
+  importedDatasets: Map<string, ImportedDataset>;
+  archivedRawFiles: Map<string, Uint8Array>;
   /** Log imutável por `seq` crescente. */
   history: HistoryEntry[];
   /** Ponteiro undo/redo: nº de entradas ativas (0..history.length). */
@@ -135,6 +155,9 @@ export class BrowserHost implements PlotFastHost {
       steps: new Map((seed.steps ?? []).map((st) => [st.id, st.enabled])),
       figures: new Map(),
       chunks: seed.chunks ?? {},
+      pendingImports: new Map(),
+      importedDatasets: new Map(),
+      archivedRawFiles: new Map(),
       history: [],
       cursor: 0,
       nextSeq: 1,
@@ -166,11 +189,63 @@ export class BrowserHost implements PlotFastHost {
     chunkIndex: number,
   ): Promise<ArrayBuffer> {
     const state = this.get(handle);
-    const chunk = state.chunks[datasetId]?.[chunkIndex];
+    const chunk = state.chunks[datasetId]?.[chunkIndex]
+      ?? state.importedDatasets.get(datasetId)?.chunks[chunkIndex];
     if (chunk === undefined) {
       throw new Error(`Bloco inexistente: ${datasetId}#${chunkIndex}`);
     }
     return chunk;
+  }
+
+  async beginTextImport(handle: ProjectHandle, session: ImportTextDatasetSession): Promise<void> {
+    const state = this.get(handle);
+    this.assertWritable(state);
+    const { command } = session;
+    if (state.pendingImports.has(command.sessionId) || state.importedDatasets.has(command.datasetId)) {
+      throw new Error("A sessão ou o dataset de importação já existe.");
+    }
+    if (!Number.isSafeInteger(command.sizeBytes) || command.sizeBytes < 0 || command.sizeBytes > 0x7fff_ffff) {
+      throw new Error("Tamanho de arquivo de importação inválido.");
+    }
+    if (session.chunkSizes.length !== command.nChunks || session.chunkSizes.some((size) =>
+      !Number.isSafeInteger(size) || size <= 0 || size > 256 * 1024)) {
+      throw new Error("Tamanhos dos blocos de dataset inválidos.");
+    }
+    state.pendingImports.set(command.sessionId, {
+      command,
+      rawBytes: new Uint8Array(command.sizeBytes),
+      rawReceived: 0,
+      chunks: session.chunkSizes.map((size) => new Uint8Array(size)),
+      chunkReceived: session.chunkSizes.map(() => 0),
+    });
+  }
+
+  async writeImportChunk(
+    handle: ProjectHandle,
+    sessionId: string,
+    stream: ImportChunkStream,
+    chunkIndex: number,
+    offset: number,
+    bytes: ArrayBuffer,
+  ): Promise<void> {
+    const state = this.get(handle);
+    this.assertWritable(state);
+    const pending = state.pendingImports.get(sessionId);
+    if (pending === undefined) throw new Error("Sessão de importação inexistente.");
+    const chunk = stream === "raw" ? pending.rawBytes : pending.chunks[chunkIndex];
+    if (chunk === undefined) throw new Error("Bloco de dataset inexistente.");
+    const received = stream === "raw" ? pending.rawReceived : pending.chunkReceived[chunkIndex]!;
+    const bytesView = new Uint8Array(bytes);
+    if (offset !== received || offset + bytesView.byteLength > chunk.byteLength) {
+      throw new Error("Offset ou tamanho de bloco de importação inválido.");
+    }
+    chunk.set(bytesView, offset);
+    if (stream === "raw") pending.rawReceived += bytesView.byteLength;
+    else pending.chunkReceived[chunkIndex] = received + bytesView.byteLength;
+  }
+
+  async abortTextImport(handle: ProjectHandle, sessionId: string): Promise<void> {
+    this.get(handle).pendingImports.delete(sessionId);
   }
 
   async applyCommand(
@@ -357,6 +432,36 @@ function applyOp(state: ProjectState, op: Op): Op {
       }
       return { kind: "SetFigureSpec", id: op.id, from: op.to, to: previous };
     }
+    case "ImportTextDataset": {
+      const existing = state.importedDatasets.get(op.datasetId);
+      if (existing !== undefined) {
+        if (existing.active) throw new Error(`Dataset já está ativo: ${op.datasetId}`);
+        existing.active = true;
+        return { kind: "SetDatasetActive", datasetId: op.datasetId, active: false };
+      }
+      const pending = state.pendingImports.get(op.sessionId);
+      if (pending === undefined || pending.rawReceived !== op.sizeBytes
+        || pending.chunkReceived.some((count, index) => count !== pending.chunks[index]!.byteLength)) {
+        throw new Error("A transferência da importação está incompleta.");
+      }
+      if (JSON.stringify(pending.command) !== JSON.stringify(op)) throw new Error("Metadados da sessão divergentes.");
+      const imported: ImportedDataset = {
+        command: op,
+        chunks: pending.chunks.map((chunk) => chunk.slice().buffer),
+        active: true,
+      };
+      state.importedDatasets.set(op.datasetId, imported);
+      state.archivedRawFiles.set(op.rawFileId, pending.rawBytes.slice());
+      state.pendingImports.delete(op.sessionId);
+      return { kind: "SetDatasetActive", datasetId: op.datasetId, active: false };
+    }
+    case "SetDatasetActive": {
+      const dataset = state.importedDatasets.get(op.datasetId);
+      if (dataset === undefined) throw new Error(`Dataset inexistente: ${op.datasetId}`);
+      const previous = dataset.active;
+      dataset.active = op.active;
+      return { kind: "SetDatasetActive", datasetId: op.datasetId, active: previous };
+    }
   }
 }
 
@@ -364,7 +469,8 @@ function buildTree(state: ProjectState): ProjectTree {
   const samples = [...state.samples.values()];
   const measurementCount =
     samples.reduce((n, s) => n + s.measurements.length, 0) +
-    state.looseMeasurements.length;
+    state.looseMeasurements.length +
+    [...state.importedDatasets.values()].filter((dataset) => dataset.active).length;
   return {
     applicationIdOk: true,
     sampleCount: samples.length,
@@ -373,6 +479,20 @@ function buildTree(state: ProjectState): ProjectTree {
       ...s,
       measurements: s.measurements.map((m) => ({ ...m })),
     })),
-    looseMeasurements: state.looseMeasurements.map((m) => ({ ...m })),
+    looseMeasurements: [
+      ...state.looseMeasurements.map((m) => ({ ...m })),
+      ...[...state.importedDatasets.values()].filter((dataset) => dataset.active).map(({ command }) => ({
+        id: command.measurementId,
+        technique: "Genérica",
+        instrumentProfile: null,
+        acquiredAt: null,
+        datasetId: command.datasetId,
+        nRows: command.nRows,
+        nChunks: command.nChunks,
+        datasetRevision: 1,
+        columns: command.columns,
+        hasInclusionMask: false,
+      })),
+    ],
   };
 }

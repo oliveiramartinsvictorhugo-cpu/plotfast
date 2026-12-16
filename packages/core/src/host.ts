@@ -8,7 +8,15 @@
 // Implementações nesta Tarefa 3: `BrowserHost` (em memória, testes/versão leve).
 // `TauriHost` (contra o núcleo Rust) entra na Tarefa 7.
 
-import type { ProjectHandle, ProjectTree } from "./model.js";
+import type {
+  ImportChunkStream,
+  ImportTextDatasetCommand,
+  ImportTextDatasetSession,
+  ProjectHandle,
+  ProjectTree,
+} from "./model.js";
+
+export type { ImportChunkStream, ImportTextDatasetCommand, ImportTextDatasetSession } from "./model.js";
 
 // --- Comandos mínimos de prova (design.md §6) -----------------------------
 //
@@ -50,7 +58,8 @@ export type Command =
   | AddSampleCommand
   | RenameSampleCommand
   | SetStepEnabledCommand
-  | SetFigureSpecCommand;
+  | SetFigureSpecCommand
+  | ImportTextDatasetCommand;
 
 // --- DTOs de resultado -----------------------------------------------------
 
@@ -143,6 +152,18 @@ export interface PlotFastHost {
     datasetId: string,
     chunkIndex: number,
   ): Promise<ArrayBuffer>;
+
+  /** Prepare a local, temporary import; its bytes are sent as raw IPC chunks. */
+  beginTextImport(handle: ProjectHandle, session: ImportTextDatasetSession): Promise<void>;
+  writeImportChunk(
+    handle: ProjectHandle,
+    sessionId: string,
+    stream: ImportChunkStream,
+    chunkIndex: number,
+    offset: number,
+    bytes: ArrayBuffer,
+  ): Promise<void>;
+  abortTextImport(handle: ProjectHandle, sessionId: string): Promise<void>;
 
   // Mutação reversível (uma transação; grava history com inverso).
   applyCommand(handle: ProjectHandle, cmd: Command): Promise<CommandResult>;

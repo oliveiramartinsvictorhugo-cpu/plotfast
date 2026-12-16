@@ -337,3 +337,17 @@ code {
   .project-open-row { flex-direction: column; }
   .project-open-row button { min-height: 32px; }
 }
+
+.text-import-wizard { margin-top: 1rem; padding: 1.25rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-raised); display: grid; gap: .8rem; }
+.text-import-wizard h2, .text-import-wizard p { margin: 0; }
+.text-import-wizard label { display: grid; gap: .35rem; }
+.import-options { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
+.import-options select { min-width: 8rem; }
+.import-header { display: flex !important; align-items: center; }
+.import-preview { max-height: 15rem; overflow: auto; border: 1px solid var(--border-subtle); }
+.import-preview table { border-collapse: collapse; font-size: .85rem; }
+.import-preview th, .import-preview td { padding: .35rem .55rem; border-bottom: 1px solid var(--border-subtle); white-space: nowrap; }
+.import-errors { max-height: 7rem; overflow: auto; color: var(--color-error); }
+
+.import-drop { padding: .8rem; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); color: var(--text-muted); text-align: center; }
+.text-import-wizard textarea { resize: vertical; }

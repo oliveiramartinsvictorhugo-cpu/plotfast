@@ -14,7 +14,7 @@ pub const PLOTFAST_APPLICATION_ID: i32 = 0x504C_4654;
 
 /// Versão do esquema de produção, gravada em `user_version`. Migração só para
 /// frente: versão maior abre em somente leitura (R3.4).
-pub const PLOTFAST_SCHEMA_VERSION: i32 = 1;
+pub const PLOTFAST_SCHEMA_VERSION: i32 = 2;
 
 /// Tamanho de bloco do BLOB dos arrays (ADR-0005; confirmado pelo Spike F0-4:
 /// 256 KiB, sem compressão inicial). Os arrays nunca viram JSON de números.
@@ -63,7 +63,10 @@ pub fn create_schema(conn: &Connection) -> Result<()> {
             n_rows INTEGER,
             -- Arrays NÃO ficam aqui: vão para dataset_chunk (BLOB em blocos).
             n_chunks INTEGER,
-            chunk_bytes INTEGER
+            chunk_bytes INTEGER,
+            revision INTEGER NOT NULL DEFAULT 1,
+            included_mask BLOB,
+            active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1))
         );
         -- Arrays grandes divididos em blocos de 256 KiB (ADR-0005), lidos sob demanda.
         CREATE TABLE dataset_chunk (
@@ -130,6 +133,34 @@ pub fn create_schema(conn: &Connection) -> Result<()> {
     )
 }
 
+/// Migra esquemas suportados para o formato atual, sem descartar dados.
+pub fn migrate_schema(conn: &mut rusqlite::Connection, from_version: i32) -> Result<()> {
+    if from_version == PLOTFAST_SCHEMA_VERSION { return Ok(()); }
+    if from_version != 1 {
+        return Err(rusqlite::Error::InvalidParameterName(format!(
+            "migração de esquema não suportada: {from_version}"
+        )));
+    }
+    let tx = conn.transaction()?;
+    let mut columns = Vec::new();
+    {
+        let mut statement = tx.prepare("PRAGMA table_info(dataset)")?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(1))?;
+        for row in rows { columns.push(row?); }
+    }
+    if !columns.iter().any(|column| column == "revision") {
+        tx.execute("ALTER TABLE dataset ADD COLUMN revision INTEGER NOT NULL DEFAULT 1", [])?;
+    }
+    if !columns.iter().any(|column| column == "included_mask") {
+        tx.execute("ALTER TABLE dataset ADD COLUMN included_mask BLOB", [])?;
+    }
+    if !columns.iter().any(|column| column == "active") {
+        tx.execute("ALTER TABLE dataset ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1))", [])?;
+    }
+    tx.pragma_update(None, "user_version", PLOTFAST_SCHEMA_VERSION)?;
+    tx.commit()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,5 +210,18 @@ mod tests {
     #[test]
     fn chunk_bytes_is_256_kib() {
         assert_eq!(CHUNK_BYTES, 262_144);
+    }
+
+    #[test]
+    fn migrates_v1_dataset_metadata_without_losing_rows() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE dataset(id TEXT PRIMARY KEY, raw_file_id TEXT NOT NULL, importer TEXT NOT NULL, importer_version TEXT NOT NULL, columns_json TEXT NOT NULL, n_rows INTEGER NOT NULL, n_chunks INTEGER NOT NULL, chunk_bytes INTEGER NOT NULL); INSERT INTO dataset VALUES ('d1','r1','legacy','1','[]',2,1,262144); PRAGMA user_version=1;").unwrap();
+        migrate_schema(&mut conn, 1).unwrap();
+        let (revision, mask, active): (i64, Option<Vec<u8>>, i64) = conn.query_row(
+            "SELECT revision,included_mask,active FROM dataset WHERE id='d1'", [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ).unwrap();
+        assert_eq!((revision, mask, active), (1, None, 1));
+        assert_eq!(conn.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0)).unwrap(), PLOTFAST_SCHEMA_VERSION);
     }
 }

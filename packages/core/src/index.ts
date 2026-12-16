@@ -7,7 +7,7 @@
 export const PLOTFAST_APPLICATION_ID = 0x504c_4654;
 
 /** Versão do esquema de produção do `.plotfast` (`user_version`). */
-export const PLOTFAST_SCHEMA_VERSION = 1;
+export const PLOTFAST_SCHEMA_VERSION = 2;
 
 /** Extensões de arquivo do projeto e dos artefatos (Seção 5). */
 export const PLOTFAST_EXTENSIONS = {
@@ -18,10 +18,19 @@ export const PLOTFAST_EXTENSIONS = {
 } as const;
 
 export type {
+  DatasetColumn,
+  DatasetColumnType,
+  DecimalSeparator,
+  ImportChunkStream,
+  ImportTextDatasetCommand,
+  ImportTextDatasetSession,
   MeasurementNode,
   ProjectHandle,
   ProjectTree,
   SampleNode,
+  TextDelimiter,
+  TextEncoding,
+  TextImportOptions,
 } from "./model.js";
 
 export type {
@@ -49,3 +58,6 @@ export type { TauriBridge } from "./tauri-host.js";
 
 export { runHostContract } from "./contract.js";
 export type { ContractSeed, HostFixture, TestApi } from "./contract.js";
+
+export { DATASET_CHUNK_BYTES, DATASET_CHUNK_FORMAT_VERSION, prepareTextImport } from "./text-import.js";
+export type { PreparedTextImport, TextImportError, TextImportSettings } from "./text-import.js";

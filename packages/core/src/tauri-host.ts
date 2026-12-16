@@ -4,6 +4,8 @@ import type {
   Command,
   CommandResult,
   HistoryState,
+  ImportChunkStream,
+  ImportTextDatasetSession,
   OpenResult,
   PlotFastHost,
   PngExportHost,
@@ -12,6 +14,7 @@ import type {
   UndoRedoResult,
 } from "./host.js";
 import { PlotFastHostError } from "./host.js";
+import { encodeImportChunkPayload } from "./import-protocol.js";
 import type { ProjectHandle, ProjectTree } from "./model.js";
 
 /** Transporte estreito para permitir testar o mapeamento sem inicializar WebView. */
@@ -23,6 +26,7 @@ export interface TauriBridge {
     chunkIndex: number;
   }): Promise<ArrayBuffer>;
   exportPng(request: PngExportRequest): Promise<Uint8Array>;
+  invokeRaw(command: string, payload: Uint8Array): Promise<void>;
 }
 
 const tauriBridge: TauriBridge = {
@@ -63,6 +67,7 @@ const tauriBridge: TauriBridge = {
         })
         .catch(reject);
     }),
+  invokeRaw: (command, payload) => invoke<void>(command, payload),
 };
 
 function mapOpenError(error: unknown): never {
@@ -102,6 +107,27 @@ export class TauriHost implements PlotFastHost, PngExportHost {
 
   readChunk(handle: ProjectHandle, datasetId: string, chunkIndex: number): Promise<ArrayBuffer> {
     return this.bridge.readChunk({ handle, datasetId, chunkIndex });
+  }
+
+  beginTextImport(handle: ProjectHandle, session: ImportTextDatasetSession): Promise<void> {
+    return this.bridge.invoke("beginTextImport", { handle, session });
+  }
+
+  writeImportChunk(
+    handle: ProjectHandle,
+    sessionId: string,
+    stream: ImportChunkStream,
+    chunkIndex: number,
+    offset: number,
+    bytes: ArrayBuffer,
+  ): Promise<void> {
+    return this.bridge.invokeRaw("writeImportChunk", encodeImportChunkPayload(
+      handle, sessionId, stream, chunkIndex, offset, bytes,
+    ));
+  }
+
+  abortTextImport(handle: ProjectHandle, sessionId: string): Promise<void> {
+    return this.bridge.invoke("abortTextImport", { handle, sessionId });
   }
 
   exportPng(request: PngExportRequest): Promise<Uint8Array> {

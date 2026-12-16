@@ -7,6 +7,7 @@
 //! fala SQL nem chama `invoke` fora da ponte (requirements.md R2; ADR-0001).
 
 pub mod history;
+pub mod dataset_import;
 pub mod png_export;
 pub mod project;
 pub mod recovery;
@@ -84,6 +85,41 @@ fn read_chunk(
         .map_err(|error| error.to_string())
 }
 
+#[tauri::command]
+fn begin_text_import(
+    state: State<'_, state::ProjectRegistry>,
+    handle: String,
+    session: dataset_import::BeginTextImportSession,
+) -> Result<(), String> {
+    let hot = state.get(&handle).ok_or_else(|| "projeto não está aberto".to_string())?;
+    if hot.is_read_only() { return Err("projeto está somente leitura".into()); }
+    hot.with_conn(|conn| dataset_import::begin(conn, session))
+}
+
+#[tauri::command]
+fn write_import_chunk(
+    state: State<'_, state::ProjectRegistry>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(payload) = request.body() else {
+        return Err("bloco de importação exige payload IPC cru".into());
+    };
+    let chunk = dataset_import::parse_raw_chunk(payload)?;
+    let hot = state.get(&chunk.handle).ok_or_else(|| "projeto não está aberto".to_string())?;
+    if hot.is_read_only() { return Err("projeto está somente leitura".into()); }
+    hot.with_conn(|conn| dataset_import::write_chunk(conn, chunk))
+}
+
+#[tauri::command]
+fn abort_text_import(
+    state: State<'_, state::ProjectRegistry>,
+    handle: String,
+    session_id: String,
+) -> Result<(), String> {
+    let hot = state.get(&handle).ok_or_else(|| "projeto não está aberto".to_string())?;
+    hot.with_conn(|conn| dataset_import::abort(conn, &session_id))
+}
+
 /// Rasteriza SVG validado e retorna o PNG pelo canal IPC binário cru.
 #[tauri::command]
 fn export_png(
@@ -114,7 +150,17 @@ fn apply_command(
         return Err("projeto está somente leitura".into());
     }
     let command: history::Command = serde_json::from_value(cmd).map_err(|e| e.to_string())?;
-    hot.with_conn_mut(|conn| history::apply_command(conn, &command).map_err(|e| e.to_string()))
+    hot.with_conn_mut(|conn| {
+        let import_session = match &command {
+            history::Command::ImportTextDataset { session_id, .. } => Some(session_id.clone()),
+            _ => None,
+        };
+        let result = history::apply_command(conn, &command).map_err(|e| e.to_string())?;
+        if let Some(session_id) = import_session {
+            dataset_import::abort(conn, &session_id)?;
+        }
+        Ok(result)
+    })
 }
 #[tauri::command]
 fn undo(
@@ -189,6 +235,9 @@ pub fn run() {
             project_tree,
             figure_spec,
             read_chunk,
+            begin_text_import,
+            write_import_chunk,
+            abort_text_import,
             export_png,
             apply_command,
             undo,
@@ -209,7 +258,7 @@ mod tests {
     fn application_id_is_plft() {
         // "PLFT" em ASCII, big-endian: 0x50 0x4C 0x46 0x54.
         assert_eq!(PLOTFAST_APPLICATION_ID, 0x504C_4654);
-        assert_eq!(PLOTFAST_SCHEMA_VERSION, 1);
+        assert_eq!(PLOTFAST_SCHEMA_VERSION, 2);
     }
 
     #[test]

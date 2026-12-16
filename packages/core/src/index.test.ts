@@ -11,8 +11,8 @@ describe("@plotfast/core — constantes do formato", () => {
     expect(PLOTFAST_APPLICATION_ID).toBe(0x504c_4654);
   });
 
-  it("versão de esquema de partida é 1", () => {
-    expect(PLOTFAST_SCHEMA_VERSION).toBe(1);
+  it("versão de esquema atual é 2", () => {
+    expect(PLOTFAST_SCHEMA_VERSION).toBe(2);
   });
 
   it("extensão do projeto é .plotfast", () => {

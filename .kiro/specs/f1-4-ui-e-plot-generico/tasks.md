@@ -28,15 +28,15 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
 - [x] Implementar responsividade e recolhimento dos painéis laterais sem perder
   foco, seleção ou conteúdo.
 
-## [ ] 3. Contrato de dataset, importação e persistência binária (R3, R9)
+## [x] 3. Contrato de dataset, importação e persistência binária (R3, R9)
 
-- [ ] Definir contrato de dataset/colunas/revisão/máscara e API binária de
+- [x] Definir contrato de dataset/colunas/revisão/máscara e API binária de
   importação CSV/TSV/TXT, preservando bytes/hash do arquivo bruto.
-- [ ] Implementar assistente de formato com encoding BOM/UTF-8/Latin-1,
+- [x] Implementar assistente de formato com encoding BOM/UTF-8/Latin-1,
   delimitador, decimal, cabeçalho e prévia com erros de linha/célula.
-- [ ] Estender `PlotFastHost`, `TauriHost`, Rust e schema SQLite para dataset
+- [x] Estender `PlotFastHost`, `TauriHost`, Rust e schema SQLite para dataset
   tabular, leitura/escrita em chunks e comando reversível de importação.
-- [ ] Testar importação, projeto somente leitura, undo/redo da referência
+- [x] Testar importação, projeto somente leitura, undo/redo da referência
   derivada, reabertura e que arrays numéricos não passem em JSON.
 
 ## [ ] 4. Grid, cabeçalhos e edição pelo Host (R3, R4, R9)
