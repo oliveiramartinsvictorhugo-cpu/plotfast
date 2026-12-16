@@ -37,11 +37,20 @@ export interface SetStepEnabledCommand {
   enabled: boolean;
 }
 
+/** Replaces a figure document with an exact expected-before value for undo. */
+export interface SetFigureSpecCommand {
+  kind: "SetFigureSpec";
+  id: string;
+  from: string | null;
+  to: string | null;
+}
+
 /** União discriminada dos comandos desta spec (cresce por tarefa). */
 export type Command =
   | AddSampleCommand
   | RenameSampleCommand
-  | SetStepEnabledCommand;
+  | SetStepEnabledCommand
+  | SetFigureSpecCommand;
 
 // --- DTOs de resultado -----------------------------------------------------
 
@@ -126,6 +135,7 @@ export interface PlotFastHost {
   openProject(path: string): Promise<OpenResult>;
   closeProject(handle: ProjectHandle): Promise<void>;
   projectTree(handle: ProjectHandle): Promise<ProjectTree>;
+  figureSpec(handle: ProjectHandle, figureId: string): Promise<string | null>;
 
   // Dados sob demanda (binário, nunca JSON de números — Seção 4).
   readChunk(

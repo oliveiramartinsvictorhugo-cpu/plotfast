@@ -52,6 +52,18 @@ fn project_tree(
     hot.with_conn(|conn| tree::build_tree(conn).map_err(|error| error.to_string()))
 }
 
+#[tauri::command]
+fn figure_spec(
+    state: State<'_, state::ProjectRegistry>,
+    handle: String,
+    figure_id: String,
+) -> Result<Option<String>, String> {
+    let hot = state
+        .get(&handle)
+        .ok_or_else(|| "projeto não está aberto".to_string())?;
+    hot.with_conn(|conn| history::figure_spec(conn, &figure_id).map_err(|error| error.to_string()))
+}
+
 /// Transmite os bytes do bloco solicitado em um payload IPC cru.
 #[tauri::command]
 fn read_chunk(
@@ -175,6 +187,7 @@ pub fn run() {
             open_project,
             close_project,
             project_tree,
+            figure_spec,
             read_chunk,
             export_png,
             apply_command,

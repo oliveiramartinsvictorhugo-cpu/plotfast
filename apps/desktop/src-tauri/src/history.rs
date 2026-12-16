@@ -24,6 +24,11 @@ pub enum Command {
         step_id: String,
         enabled: bool,
     },
+    SetFigureSpec {
+        id: String,
+        from: Option<String>,
+        to: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -45,6 +50,11 @@ enum Operation {
     SetStepEnabled {
         step_id: String,
         enabled: bool,
+    },
+    SetFigureSpec {
+        id: String,
+        from: Option<String>,
+        to: Option<String>,
     },
 }
 
@@ -107,10 +117,10 @@ pub fn apply_command(
     conn: &mut Connection,
     command: &Command,
 ) -> Result<CommandResult, HistoryError> {
-    let command_json = to_json(command)?;
+    let command_json = to(command)?;
     let command_hash = hash_bytes(command_json.as_bytes());
     let operation = to_operation(command);
-    let patch_json = to_json(&operation)?;
+    let patch_json = to(&operation)?;
 
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let cursor = cursor(&tx)?;
@@ -136,7 +146,7 @@ pub fn apply_command(
                 let (_, _, patch_hash, patch, _, _) =
                     full_history_entry(&tx, cursor)?.ok_or(HistoryError::HashMismatch)?;
                 verify_hash(&patch, patch_hash.as_deref())?;
-                let redo_operation: Operation = from_json(&patch)?;
+                let redo_operation: Operation = from(&patch)?;
                 apply_operation(&tx, &redo_operation)?;
                 set_cursor(&tx, cursor + 1)?;
                 tx.commit()?;
@@ -164,7 +174,7 @@ pub fn apply_command(
     }
 
     let inverse = apply_operation(&tx, &operation)?;
-    let inverse_json = to_json(&inverse)?;
+    let inverse_json = to(&inverse)?;
     let inverse_hash = hash_bytes(inverse_json.as_bytes());
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -205,7 +215,7 @@ pub fn undo(conn: &mut Connection) -> Result<UndoRedoResult, HistoryError> {
     let entry = full_history_entry(&tx, position - 1)?.ok_or(HistoryError::HashMismatch)?;
     let (_, _, _, _, inverse, inverse_hash) = entry;
     verify_hash(&inverse, inverse_hash.as_deref())?;
-    let operation: Operation = from_json(&inverse)?;
+    let operation: Operation = from(&inverse)?;
     apply_operation(&tx, &operation)?;
     set_cursor(&tx, position - 1)?;
     tx.commit()?;
@@ -230,7 +240,7 @@ pub fn redo(conn: &mut Connection) -> Result<UndoRedoResult, HistoryError> {
     let (_, command, command_hash, patch, _, _) = entry;
     verify_hash(&command, command_hash.as_deref())?;
     verify_hash(&patch, command_hash.as_deref())?;
-    let operation: Operation = from_json(&patch)?;
+    let operation: Operation = from(&patch)?;
     apply_operation(&tx, &operation)?;
     set_cursor(&tx, position + 1)?;
     tx.commit()?;
@@ -261,6 +271,14 @@ pub fn history_state(conn: &Connection) -> Result<HistoryState, HistoryError> {
         can_redo: position < length,
         checkpoints,
     })
+}
+
+pub fn figure_spec(conn: &Connection, id: &str) -> Result<Option<String>, HistoryError> {
+    Ok(conn
+        .query_row("SELECT spec_json FROM figure WHERE id=?1", [id], |row| {
+            row.get(0)
+        })
+        .optional()?)
 }
 
 pub fn create_checkpoint(conn: &mut Connection, name: &str) -> Result<i64, HistoryError> {
@@ -316,7 +334,20 @@ pub fn content_hash(conn: &Connection) -> Result<String, HistoryError> {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         rows
     };
-    let bytes = serde_json::to_vec(&(samples, steps))
+    let figures = {
+        let mut statement = conn.prepare("SELECT id, spec_json, preset FROM figure ORDER BY id")?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows
+    };
+    let bytes = serde_json::to_vec(&(samples, steps, figures))
         .map_err(|error| HistoryError::InvalidOperation(error.to_string()))?;
     Ok(hash_bytes(&bytes))
 }
@@ -396,6 +427,63 @@ fn apply_operation(conn: &Connection, operation: &Operation) -> Result<Operation
                 enabled: previous != 0,
             }
         }
+        Operation::SetFigureSpec { id, from, to } => {
+            if to.as_ref().is_some_and(|json| json.len() > 2 * 1024 * 1024) {
+                return Err(HistoryError::InvalidOperation(
+                    "FigureSpec excede 2 MiB".into(),
+                ));
+            }
+            let current = figure_spec(conn, id)?;
+            if &current != from {
+                return Err(HistoryError::InvalidOperation(format!(
+                    "FigureSpec atual divergente: {id}"
+                )));
+            }
+            let preset = if let Some(json) = to {
+                let value: serde_json::Value = serde_json::from_str(json)
+                    .map_err(|error| HistoryError::InvalidOperation(error.to_string()))?;
+                if value
+                    .get("schemaVersion")
+                    .and_then(serde_json::Value::as_u64)
+                    != Some(1)
+                    || value.get("figureId").and_then(serde_json::Value::as_str) != Some(id)
+                {
+                    return Err(HistoryError::InvalidOperation(
+                        "FigureSpec possui versão ou ID inválido".into(),
+                    ));
+                }
+                let preset = value
+                    .get("preset")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|value| matches!(*value, "journal" | "presentation" | "custom"))
+                    .ok_or_else(|| {
+                        HistoryError::InvalidOperation("preset de FigureSpec inválido".into())
+                    })?;
+                Some(preset.to_owned())
+            } else {
+                None
+            };
+            match (to, preset) {
+                (Some(json), Some(preset)) => {
+                    conn.execute(
+                        "INSERT INTO figure(id, spec_json, preset) VALUES (?1, ?2, ?3)
+                         ON CONFLICT(id) DO UPDATE SET spec_json=excluded.spec_json, preset=excluded.preset",
+                        params![id, json, preset],
+                    )?;
+                }
+                (None, None) => {
+                    if current.is_some() {
+                        conn.execute("DELETE FROM figure WHERE id=?1", [id])?;
+                    }
+                }
+                _ => unreachable!("preset exists iff the target FigureSpec exists"),
+            }
+            Operation::SetFigureSpec {
+                id: id.clone(),
+                from: to.clone(),
+                to: current,
+            }
+        }
     };
     Ok(inverse)
 }
@@ -415,6 +503,11 @@ fn to_operation(command: &Command) -> Operation {
         Command::SetStepEnabled { step_id, enabled } => Operation::SetStepEnabled {
             step_id: step_id.clone(),
             enabled: *enabled,
+        },
+        Command::SetFigureSpec { id, from, to } => Operation::SetFigureSpec {
+            id: id.clone(),
+            from: from.clone(),
+            to: to.clone(),
         },
     }
 }
@@ -469,11 +562,11 @@ fn full_history_entry(conn: &Connection, offset: i64) -> Result<Option<FullEntry
         .optional()?)
 }
 
-fn to_json<T: Serialize>(value: &T) -> Result<String, HistoryError> {
+fn to<T: Serialize>(value: &T) -> Result<String, HistoryError> {
     serde_json::to_string(value).map_err(|error| HistoryError::InvalidOperation(error.to_string()))
 }
 
-fn from_json<T: for<'de> Deserialize<'de>>(value: &str) -> Result<T, HistoryError> {
+fn from<T: for<'de> Deserialize<'de>>(value: &str) -> Result<T, HistoryError> {
     serde_json::from_str(value).map_err(|error| HistoryError::InvalidOperation(error.to_string()))
 }
 
@@ -609,6 +702,68 @@ mod tests {
         apply_command(&mut conn, &cmd).unwrap();
         undo(&mut conn).unwrap();
         assert_eq!(content_hash(&conn).unwrap(), initial);
+    }
+
+    #[test]
+    fn figure_spec_commands_store_exact_json_and_undo_redo_durably() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        create_schema(&conn).unwrap();
+        let initial = r#"{"schemaVersion":1,"figureId":"f1","preset":"custom"}"#;
+        let changed = r#"{"schemaVersion":1,"figureId":"f1","preset":"custom","title":"DRX"}"#;
+        let empty_hash = content_hash(&conn).unwrap();
+        let create = Command::SetFigureSpec {
+            id: "f1".into(),
+            from: None,
+            to: Some(initial.into()),
+        };
+        apply_command(&mut conn, &create).unwrap();
+        let before_change = content_hash(&conn).unwrap();
+        apply_command(
+            &mut conn,
+            &Command::SetFigureSpec {
+                id: "f1".into(),
+                from: Some(initial.into()),
+                to: Some(changed.into()),
+            },
+        )
+        .unwrap();
+        assert_eq!(figure_spec(&conn, "f1").unwrap().as_deref(), Some(changed));
+        undo(&mut conn).unwrap();
+        assert_eq!(figure_spec(&conn, "f1").unwrap().as_deref(), Some(initial));
+        assert_eq!(content_hash(&conn).unwrap(), before_change);
+        redo(&mut conn).unwrap();
+        assert_eq!(figure_spec(&conn, "f1").unwrap().as_deref(), Some(changed));
+        undo(&mut conn).unwrap();
+        undo(&mut conn).unwrap();
+        assert_eq!(figure_spec(&conn, "f1").unwrap(), None);
+        assert_eq!(content_hash(&conn).unwrap(), empty_hash);
+    }
+
+    #[test]
+    fn figure_spec_commands_reject_stale_or_mismatched_payloads() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        create_schema(&conn).unwrap();
+        let error = apply_command(
+            &mut conn,
+            &Command::SetFigureSpec {
+                id: "f1".into(),
+                from: Some("stale".into()),
+                to: Some(r#"{"schemaVersion":1,"figureId":"f1","preset":"custom"}"#.into()),
+            },
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("FigureSpec atual divergente"));
+        let error = apply_command(
+            &mut conn,
+            &Command::SetFigureSpec {
+                id: "f1".into(),
+                from: None,
+                to: Some(r#"{"schemaVersion":1,"figureId":"other","preset":"custom"}"#.into()),
+            },
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("versão ou ID inválido"));
+        assert_eq!(history_state(&conn).unwrap().length, 0);
     }
 
     #[test]

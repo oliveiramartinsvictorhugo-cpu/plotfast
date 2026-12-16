@@ -34,6 +34,7 @@ const fixture: HostFixture = {
           }
           case "closeProject": result = await backend.closeProject(String(args.handle)); break;
           case "projectTree": result = await backend.projectTree(String(args.handle)); break;
+          case "figureSpec": result = await backend.figureSpec(String(args.handle), String(args.figureId)); break;
           case "applyCommand": result = await backend.applyCommand(String(args.handle), args.cmd as Parameters<BrowserHost["applyCommand"]>[1]); break;
           case "undo": result = await backend.undo(String(args.handle)); break;
           case "redo": result = await backend.redo(String(args.handle)); break;
@@ -106,5 +107,19 @@ describe("Contrato do PlotFastHost — TauriHost (transporte isolado)", () => {
     const png = await host.exportPng({ svg: "<svg/>", width: 64, height: 32 });
     expect(receivedSvg).toBe("<svg/>");
     expect([...png]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+  });
+
+  it("persists FigureSpec commands and restores exact JSON through undo/redo", async () => {
+    const { host, path } = await fixture.make({});
+    const { handle } = await host.openProject(path);
+    const initial = JSON.stringify({ schemaVersion: 1, figureId: "f1", preset: "custom" });
+    const changed = JSON.stringify({ schemaVersion: 1, figureId: "f1", preset: "custom", title: "DRX" });
+    await host.applyCommand(handle, { kind: "SetFigureSpec", id: "f1", from: null, to: initial });
+    await host.applyCommand(handle, { kind: "SetFigureSpec", id: "f1", from: initial, to: changed });
+    expect(await host.figureSpec(handle, "f1")).toBe(changed);
+    expect((await host.undo(handle)).applied).toBe(true);
+    expect(await host.figureSpec(handle, "f1")).toBe(initial);
+    expect((await host.redo(handle)).applied).toBe(true);
+    expect(await host.figureSpec(handle, "f1")).toBe(changed);
   });
 });

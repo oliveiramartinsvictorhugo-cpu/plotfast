@@ -45,3 +45,165 @@ body {
 code {
   font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
 }
+
+.figure-editor {
+  margin: 2rem 0;
+  border: 1px solid #aeb9c4;
+  border-radius: 0.55rem;
+  background: Canvas;
+  color: CanvasText;
+  overflow: hidden;
+}
+
+.figure-toolbar,
+.history-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.figure-toolbar {
+  padding: 0.55rem;
+  border-bottom: 1px solid #c7d0d8;
+}
+
+.history-tools button,
+.figure-hotbar button,
+.object-inspector button {
+  border: 1px solid #aeb9c4;
+  border-radius: 0.35rem;
+  background: Canvas;
+  color: CanvasText;
+  padding: 0.42rem 0.62rem;
+  cursor: pointer;
+}
+
+.history-tools button:disabled,
+.figure-hotbar button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.hotbar-customizer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem 1rem;
+  border: 0;
+  border-bottom: 1px solid #c7d0d8;
+  padding: 0.7rem;
+}
+
+.hotbar-customizer label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.figure-workspace {
+  display: flex;
+  min-height: 34rem;
+}
+
+.figure-main {
+  flex: 1;
+  min-width: 0;
+  padding: 0.75rem;
+}
+
+.figure-stage {
+  position: relative;
+  width: 100%;
+  height: clamp(28rem, 60vh, 46rem);
+  overflow: hidden;
+  outline-offset: -3px;
+  background: #fff;
+}
+
+.figure-canvas,
+.figure-svg-overlay,
+.figure-svg-overlay svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.figure-canvas {
+  pointer-events: none;
+}
+
+.figure-svg-overlay {
+  pointer-events: auto;
+}
+
+.figure-svg-overlay svg {
+  overflow: visible;
+}
+
+.figure-hotbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  width: 8rem;
+  flex: 0 0 8rem;
+  padding: 0.55rem;
+  border-right: 1px solid #c7d0d8;
+}
+
+.figure-hotbar button {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  text-align: left;
+}
+
+.figure-hotbar button.active {
+  outline: 2px solid #3574a8;
+  outline-offset: -2px;
+  background: #e7f1f8;
+}
+
+.tool-glyph {
+  display: inline-grid;
+  width: 1.4rem;
+  height: 1.4rem;
+  place-items: center;
+  font-weight: 700;
+}
+
+.hotbar-right .figure-hotbar { order: 2; border-right: 0; border-left: 1px solid #c7d0d8; }
+.hotbar-top,
+.hotbar-bottom { flex-direction: column; }
+.hotbar-top .figure-hotbar,
+.hotbar-bottom .figure-hotbar { order: 0; flex-direction: row; width: auto; flex-basis: auto; overflow-x: auto; border: 0; border-bottom: 1px solid #c7d0d8; }
+.hotbar-bottom .figure-hotbar { order: 2; border-top: 1px solid #c7d0d8; border-bottom: 0; }
+.hotbar-floating .figure-hotbar { position: absolute; z-index: 2; margin: 0.5rem; border: 1px solid #c7d0d8; background: Canvas; box-shadow: 0 2px 8px #0002; }
+
+.object-inspector {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.png-export-preview {
+  padding: 0.75rem;
+  margin: 0;
+  border-top: 1px solid #c7d0d8;
+}
+
+.png-export-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 24rem;
+  margin-top: 0.5rem;
+  border: 1px solid #c7d0d8;
+}
+
+@media (max-width: 720px) {
+  .figure-hotbar { width: 6rem; flex-basis: 6rem; }
+  .figure-hotbar button { font-size: 0.75rem; padding: 0.35rem; }
+  .figure-stage { height: 26rem; }
+}

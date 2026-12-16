@@ -70,15 +70,15 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
   inválido e fixture da fonte.
 - [x] Fixar baseline PNG e `maxDiffPixels`; documentar atualização com revisão.
 
-## 7. Integração com `apps/desktop` e ações reversíveis (R3, R7)
+## [x] 7. Integração com `apps/desktop` e ações reversíveis (R3, R7)
 
-- [ ] Adicionar `@plotfast/figures` ao desktop e montar figura sintética pelo
+- [x] Adicionar `@plotfast/figures` ao desktop e montar figura sintética pelo
   adaptador, sem geometria em `App.tsx`.
-- [ ] Ligar intents de quebra/seleção/objetos a comandos e inversos de undo/redo;
+- [x] Ligar intents de quebra/seleção/objetos a comandos e inversos de undo/redo;
   nenhuma persistência direta em componente gráfico.
-- [ ] Disponibilizar IDs de ferramentas à hotbar inicial e manter preferências
+- [x] Disponibilizar IDs de ferramentas à hotbar inicial e manter preferências
   de personalização fora de FigureSpec/projeto, conforme decisão 26.6.
-- [ ] Conectar exportação ao host Tauri e cobrir interface com fake de contrato.
+- [x] Conectar exportação ao host Tauri e cobrir interface com fake de contrato.
 
 ## 8. Desempenho, acessibilidade e gates do ADR (R2–R7)
 

@@ -200,6 +200,9 @@ importers:
       '@plotfast/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@plotfast/figures':
+        specifier: workspace:*
+        version: link:../../packages/figures
       '@tauri-apps/api':
         specifier: ^2.9.0
         version: 2.13.0

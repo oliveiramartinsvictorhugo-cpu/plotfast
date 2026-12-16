@@ -1,0 +1,219 @@
+import { INITIAL_FIGURE_TOOLS, type FigureToolId } from "@plotfast/figures";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { DesktopFigureAdapter } from "./figure-adapter.js";
+import {
+  readHotbarPreferences,
+  writeHotbarPreferences,
+  type HotbarPreferences,
+  type PreferenceStorage,
+} from "./hotbar-preferences.js";
+
+const actionable = new Set<FigureToolId>(["pointer", "text", "arrow", "line", "rectangle", "axis-break"]);
+
+function preferenceStorage(): PreferenceStorage {
+  try {
+    return window.localStorage;
+  } catch {
+    return { getItem: () => null, setItem: () => undefined };
+  }
+}
+
+export function FigureEditor({ adapter }: { adapter: DesktopFigureAdapter }): React.JSX.Element {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [viewport, setViewport] = useState({ width: 820, height: 500, devicePixelRatio: 1 });
+  const [snapshot, setSnapshot] = useState(adapter.controller.snapshot());
+  const [preferences, setPreferences] = useState<HotbarPreferences>(() => readHotbarPreferences(preferenceStorage()));
+  const [activeTool, setActiveTool] = useState<FigureToolId>("pointer");
+  const [customizing, setCustomizing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [exportPreview, setExportPreview] = useState<string | null>(null);
+  const [history, setHistory] = useState({ canUndo: false, canRedo: false });
+  const scene = useMemo(() => adapter.buildScene(viewport), [adapter, viewport, snapshot.spec]);
+  const overlay = useMemo(() => adapter.renderOverlay(scene), [adapter, scene]);
+
+  useEffect(() => adapter.controller.subscribe(setSnapshot), [adapter]);
+  useEffect(() => { void refreshHistory().catch(() => undefined); }, [adapter]);
+
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const update = (): void => {
+      const bounds = stage.getBoundingClientRect();
+      if (bounds.width > 0 && bounds.height > 0) {
+        setViewport({ width: bounds.width, height: bounds.height, devicePixelRatio: window.devicePixelRatio || 1 });
+      }
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    if (canvasRef.current) adapter.draw(canvasRef.current, scene);
+  }, [adapter, scene]);
+
+  useEffect(() => () => {
+    if (exportPreview !== null) URL.revokeObjectURL(exportPreview);
+  }, [exportPreview]);
+
+  async function refreshHistory(): Promise<void> {
+    const state = await adapter.historyState();
+    setHistory({ canUndo: state.canUndo, canRedo: state.canRedo });
+  }
+
+  async function invokeTool(id: FigureToolId): Promise<void> {
+    setActiveTool(id);
+    setError(null);
+    try {
+      if (id === "pointer") adapter.controller.selectObject(null);
+      else if (id === "text") await adapter.controller.addText();
+      else if (id === "arrow") await adapter.addArrow();
+      else if (id === "line") await adapter.addLine();
+      else if (id === "rectangle") await adapter.addRectangle();
+      else if (id === "axis-break") await adapter.toggleDemoBreak();
+      await refreshHistory();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }
+
+  async function runHistory(direction: "undo" | "redo"): Promise<void> {
+    setError(null);
+    try {
+      if (direction === "undo") await adapter.controller.undo();
+      else await adapter.controller.redo();
+      await refreshHistory();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }
+
+  async function exportFigure(): Promise<void> {
+    setError(null);
+    try {
+      const bytes = await adapter.exportPng(scene);
+      if (exportPreview !== null) URL.revokeObjectURL(exportPreview);
+      const ownedBytes = new Uint8Array(bytes.byteLength);
+      ownedBytes.set(bytes);
+      setExportPreview(URL.createObjectURL(new Blob([ownedBytes.buffer], { type: "image/png" })));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }
+
+  function updatePreferences(update: Partial<HotbarPreferences>): void {
+    const next = { ...preferences, ...update };
+    if (next.toolIds.length === 0) next.toolIds = preferences.toolIds;
+    setPreferences(next);
+    try { writeHotbarPreferences(window.localStorage, next); } catch { /* Preferences remain in the current view. */ }
+  }
+
+  function onStageKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
+    const normalized = event.key.toLowerCase();
+    const numericIndex = "1234567890".indexOf(event.key);
+    const numericTool = numericIndex >= 0 ? preferences.toolIds[numericIndex] : undefined;
+    const shortcutTool = INITIAL_FIGURE_TOOLS.find((tool) => tool.shortcut.toLowerCase() === normalized)?.id;
+    const tool = numericTool ?? shortcutTool;
+    if (tool && preferences.toolIds.includes(tool)) {
+      event.preventDefault();
+      void invokeTool(tool);
+    }
+  }
+
+  function selectObjectFromEvent(event: React.MouseEvent<HTMLDivElement>): void {
+    const target = event.target instanceof Element ? event.target.closest<SVGElement>("[id*='--object--']") : null;
+    const objectId = target?.id.split("--object--").at(-1) ?? null;
+    adapter.controller.selectObject(objectId);
+  }
+
+  return (
+    <section className="figure-editor" aria-label="Editor de figura sintética">
+      <header className="figure-toolbar">
+        <div className="history-tools" aria-label="Histórico da figura">
+          <button type="button" onClick={() => void runHistory("undo")} disabled={!history.canUndo} aria-label="Desfazer">↶</button>
+          <button type="button" onClick={() => void runHistory("redo")} disabled={!history.canRedo} aria-label="Refazer">↷</button>
+          <button type="button" onClick={() => void exportFigure()}>Exportar PNG</button>
+          <button type="button" onClick={() => setCustomizing((value) => !value)} aria-expanded={customizing}>Personalizar barra</button>
+        </div>
+      </header>
+      {customizing && (
+        <fieldset className="hotbar-customizer">
+          <legend>Ferramentas visíveis (preferências deste dispositivo)</legend>
+          {INITIAL_FIGURE_TOOLS.map((tool) => (
+            <label key={tool.id}>
+              <input
+                type="checkbox"
+                checked={preferences.toolIds.includes(tool.id)}
+                onChange={(event) => updatePreferences({
+                  toolIds: event.target.checked
+                    ? [...preferences.toolIds, tool.id]
+                    : preferences.toolIds.filter((id) => id !== tool.id),
+                })}
+              />
+              {tool.label}
+            </label>
+          ))}
+          <label>Posição
+            <select value={preferences.position} onChange={(event) => updatePreferences({ position: event.target.value as HotbarPreferences["position"] })}>
+              <option value="left">Esquerda</option><option value="right">Direita</option>
+              <option value="top">Topo</option><option value="bottom">Base</option><option value="floating">Flutuante</option>
+            </select>
+          </label>
+        </fieldset>
+      )}
+      <div className={`figure-workspace hotbar-${preferences.position}`}>
+        <nav className="figure-hotbar" aria-label="Ferramentas do gráfico">
+          {preferences.toolIds.map((id) => {
+            const tool = INITIAL_FIGURE_TOOLS.find((entry) => entry.id === id);
+            if (!tool) return null;
+            const enabled = actionable.has(id);
+            return (
+              <button
+                key={id}
+                type="button"
+                className={activeTool === id ? "active" : ""}
+                disabled={!enabled}
+                aria-pressed={activeTool === id}
+                title={`${tool.label} (${tool.shortcut})${enabled ? "" : " — disponível em etapa futura"}`}
+                onClick={() => void invokeTool(id)}
+              >
+                <span className="tool-glyph" aria-hidden="true">{id === "axis-break" ? "⋈" : id === "pointer" ? "↖" : id === "text" ? "T" : id === "arrow" ? "➤" : id === "line" ? "╱" : id === "rectangle" ? "▱" : tool.shortcut}</span>
+                {preferences.showLabels && <span>{tool.label}</span>}
+              </button>
+            );
+          })}
+        </nav>
+        <div className="figure-main">
+          <div
+            className="figure-stage"
+            ref={stageRef}
+            tabIndex={0}
+            role="group"
+            aria-label="Figura DRX sintética. Use V, T, K ou as teclas numéricas para ferramentas."
+            data-selected-object-id={snapshot.selectedObjectId ?? ""}
+            onKeyDown={onStageKeyDown}
+            onClick={selectObjectFromEvent}
+          >
+            <canvas ref={canvasRef} className="figure-canvas" aria-hidden="true" />
+            <div className="figure-svg-overlay" dangerouslySetInnerHTML={{ __html: overlay }} />
+          </div>
+          {snapshot.selectedObjectId !== null && (
+            <aside className="object-inspector" aria-label="Objeto selecionado">
+              <span>Objeto: {snapshot.selectedObjectId}</span>
+              <button type="button" onClick={() => void adapter.controller.removeSelected()}>Remover objeto</button>
+            </aside>
+          )}
+        </div>
+      </div>
+      {error !== null && <p className="error" role="alert">Erro na figura: {error}</p>}
+      {exportPreview !== null && (
+        <figure className="png-export-preview">
+          <figcaption>Prévia PNG renderizada pelo núcleo Tauri</figcaption>
+          <img src={exportPreview} alt="Prévia exportada da figura DRX sintética" />
+        </figure>
+      )}
+    </section>
+  );
+}

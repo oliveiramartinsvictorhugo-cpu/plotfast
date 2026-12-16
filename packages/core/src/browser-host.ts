@@ -72,6 +72,7 @@ interface ProjectState {
   samples: Map<string, SampleNode>;
   looseMeasurements: MeasurementNode[];
   steps: Map<string, boolean>;
+  figures: Map<string, string>;
   chunks: Record<string, ArrayBuffer[]>;
   /** Log imutável por `seq` crescente. */
   history: HistoryEntry[];
@@ -132,6 +133,7 @@ export class BrowserHost implements PlotFastHost {
       ),
       looseMeasurements: [...(seed.looseMeasurements ?? [])],
       steps: new Map((seed.steps ?? []).map((st) => [st.id, st.enabled])),
+      figures: new Map(),
       chunks: seed.chunks ?? {},
       history: [],
       cursor: 0,
@@ -152,6 +154,10 @@ export class BrowserHost implements PlotFastHost {
 
   async projectTree(handle: ProjectHandle): Promise<ProjectTree> {
     return buildTree(this.get(handle));
+  }
+
+  async figureSpec(handle: ProjectHandle, figureId: string): Promise<string | null> {
+    return this.get(handle).figures.get(figureId) ?? null;
   }
 
   async readChunk(
@@ -334,6 +340,22 @@ function applyOp(state: ProjectState, op: Op): Op {
       }
       state.steps.set(op.stepId, op.enabled);
       return { kind: "SetStepEnabled", stepId: op.stepId, enabled: !op.enabled };
+    }
+    case "SetFigureSpec": {
+      const previous = state.figures.get(op.id) ?? null;
+      if (previous !== op.from) throw new Error(`FigureSpec atual divergente: ${op.id}`);
+      if (op.to === null) {
+        state.figures.delete(op.id);
+      } else {
+        const value: unknown = JSON.parse(op.to);
+        if (typeof value !== "object" || value === null ||
+          (value as { figureId?: unknown }).figureId !== op.id ||
+          (value as { schemaVersion?: unknown }).schemaVersion !== 1) {
+          throw new Error(`FigureSpec inválido: ${op.id}`);
+        }
+        state.figures.set(op.id, op.to);
+      }
+      return { kind: "SetFigureSpec", id: op.id, from: op.to, to: previous };
     }
   }
 }

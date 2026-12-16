@@ -37,6 +37,7 @@ export type {
   RecoveryReport,
   RenameSampleCommand,
   SetStepEnabledCommand,
+  SetFigureSpecCommand,
   UndoRedoResult,
 } from "./host.js";
 export { PlotFastHostError } from "./host.js";

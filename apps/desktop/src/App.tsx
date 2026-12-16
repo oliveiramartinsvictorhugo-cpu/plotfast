@@ -1,12 +1,15 @@
-import { TauriHost, type PlotFastHost, type ProjectTree } from "@plotfast/core";
+import { TauriHost, type ProjectTree } from "@plotfast/core";
 import { useEffect, useState } from "react";
+import { FigureEditor } from "./FigureEditor.js";
+import { DesktopFigureAdapter } from "./figure-adapter.js";
 
-const host: PlotFastHost = new TauriHost();
+const host = new TauriHost();
 
 export function App(): React.JSX.Element {
   const [path, setPath] = useState("");
   const [handle, setHandle] = useState<string | null>(null);
   const [tree, setTree] = useState<ProjectTree | null>(null);
+  const [figureAdapter, setFigureAdapter] = useState<DesktopFigureAdapter | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -19,14 +22,23 @@ export function App(): React.JSX.Element {
     setBusy(true);
     setError(null);
     setTree(null);
+    setFigureAdapter(null);
     if (handle !== null) {
       await host.closeProject(handle).catch(() => undefined);
       setHandle(null);
     }
     try {
       const opened = await host.openProject(path.trim());
+      let figure: DesktopFigureAdapter;
+      try {
+        figure = await DesktopFigureAdapter.open(host, opened.handle);
+      } catch (cause) {
+        await host.closeProject(opened.handle).catch(() => undefined);
+        throw cause;
+      }
       setHandle(opened.handle);
       setTree(opened.tree);
+      setFigureAdapter(figure);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -64,6 +76,7 @@ export function App(): React.JSX.Element {
           </ul>
         </section>
       )}
+      {figureAdapter !== null && <FigureEditor adapter={figureAdapter} />}
     </main>
   );
 }

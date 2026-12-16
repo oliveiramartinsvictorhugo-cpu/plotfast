@@ -92,3 +92,12 @@ export type {
   CanvasRenderOptions,
   SvgRenderOptions,
 } from "./render.js";
+export { FigureController, INITIAL_FIGURE_TOOLS } from "./controller.js";
+export type {
+  FigureCommandPort,
+  FigureControllerSnapshot,
+  FigureIntent,
+  FigureTool,
+  FigureToolId,
+  SetFigureSpecCommand,
+} from "./controller.js";

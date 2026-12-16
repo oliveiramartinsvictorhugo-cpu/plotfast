@@ -96,6 +96,10 @@ export class TauriHost implements PlotFastHost, PngExportHost {
     return this.bridge.invoke("projectTree", { handle });
   }
 
+  figureSpec(handle: ProjectHandle, figureId: string): Promise<string | null> {
+    return this.bridge.invoke("figureSpec", { handle, figureId });
+  }
+
   readChunk(handle: ProjectHandle, datasetId: string, chunkIndex: number): Promise<ArrayBuffer> {
     return this.bridge.readChunk({ handle, datasetId, chunkIndex });
   }
