@@ -351,3 +351,19 @@ code {
 
 .import-drop { padding: .8rem; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); color: var(--text-muted); text-align: center; }
 .text-import-wizard textarea { resize: vertical; }
+
+.dataset-table { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--pf-ink); background: var(--pf-panel); }
+.dataset-table-toolbar, .dataset-column-editor { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--pf-border); }
+.dataset-table-toolbar label, .dataset-column-editor label { display: grid; gap: 3px; color: var(--pf-muted); font-size: 11px; }
+.dataset-table-toolbar input, .dataset-table-toolbar select, .dataset-column-editor input, .dataset-column-editor select { min-height: 28px; max-width: 220px; padding: 3px 7px; border: 1px solid var(--pf-border); border-radius: 5px; color: var(--pf-ink); background: var(--pf-panel); font: inherit; }
+.dataset-table-toolbar button, .dataset-pagination button { min-height: 26px; padding: 3px 8px; border: 1px solid var(--pf-border); border-radius: 5px; color: var(--pf-ink); background: var(--pf-panel); cursor: pointer; }
+.dataset-column-comment { flex: 1; min-width: 180px; padding: 5px 4px; color: var(--pf-muted); font-size: 11px; }
+.dataset-grid { flex: 1; min-height: 180px; }
+.dataset-error { margin: 10px; color: var(--color-error); }
+.dataset-html-scroll { flex: 1; min-height: 0; overflow: auto; }
+.dataset-html-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.dataset-html-table caption { padding: 8px; text-align: left; color: var(--pf-muted); }
+.dataset-html-table th, .dataset-html-table td { padding: 5px 8px; border: 1px solid var(--pf-border); text-align: left; }
+.dataset-html-table th { position: sticky; top: 0; background: var(--pf-panel); }
+.dataset-html-table th small { display: block; color: var(--pf-muted); font-weight: 400; }
+.dataset-pagination { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 7px; border-top: 1px solid var(--pf-border); font-size: 11px; }

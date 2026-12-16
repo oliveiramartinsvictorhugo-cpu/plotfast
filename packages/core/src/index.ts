@@ -7,7 +7,7 @@
 export const PLOTFAST_APPLICATION_ID = 0x504c_4654;
 
 /** Versão do esquema de produção do `.plotfast` (`user_version`). */
-export const PLOTFAST_SCHEMA_VERSION = 2;
+export const PLOTFAST_SCHEMA_VERSION = 3;
 
 /** Extensões de arquivo do projeto e dos artefatos (Seção 5). */
 export const PLOTFAST_EXTENSIONS = {
@@ -20,6 +20,8 @@ export const PLOTFAST_EXTENSIONS = {
 export type {
   DatasetColumn,
   DatasetColumnType,
+  DatasetColumnRole,
+  DatasetCellEdit,
   DecimalSeparator,
   ImportChunkStream,
   ImportTextDatasetCommand,
@@ -47,6 +49,8 @@ export type {
   RenameSampleCommand,
   SetStepEnabledCommand,
   SetFigureSpecCommand,
+  EditDatasetCellsCommand,
+  SetDatasetColumnsCommand,
   UndoRedoResult,
 } from "./host.js";
 export { PlotFastHostError } from "./host.js";
@@ -60,4 +64,6 @@ export { runHostContract } from "./contract.js";
 export type { ContractSeed, HostFixture, TestApi } from "./contract.js";
 
 export { DATASET_CHUNK_BYTES, DATASET_CHUNK_FORMAT_VERSION, prepareTextImport } from "./text-import.js";
+export { applyDatasetCellEditsToChunk, decodeDatasetChunk } from "./dataset-chunk.js";
+export type { DecodedDatasetChunk } from "./dataset-chunk.js";
 export type { PreparedTextImport, TextImportError, TextImportSettings } from "./text-import.js";

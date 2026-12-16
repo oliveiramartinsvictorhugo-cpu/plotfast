@@ -9,6 +9,8 @@
 // `TauriHost` (contra o núcleo Rust) entra na Tarefa 7.
 
 import type {
+  DatasetCellEdit,
+  DatasetColumn,
   ImportChunkStream,
   ImportTextDatasetCommand,
   ImportTextDatasetSession,
@@ -53,13 +55,28 @@ export interface SetFigureSpecCommand {
   to: string | null;
 }
 
+export interface EditDatasetCellsCommand {
+  kind: "EditDatasetCells";
+  datasetId: string;
+  edits: DatasetCellEdit[];
+}
+
+export interface SetDatasetColumnsCommand {
+  kind: "SetDatasetColumns";
+  datasetId: string;
+  from: DatasetColumn[];
+  to: DatasetColumn[];
+}
+
 /** União discriminada dos comandos desta spec (cresce por tarefa). */
 export type Command =
   | AddSampleCommand
   | RenameSampleCommand
   | SetStepEnabledCommand
   | SetFigureSpecCommand
-  | ImportTextDatasetCommand;
+  | ImportTextDatasetCommand
+  | EditDatasetCellsCommand
+  | SetDatasetColumnsCommand;
 
 // --- DTOs de resultado -----------------------------------------------------
 
@@ -152,6 +169,8 @@ export interface PlotFastHost {
     datasetId: string,
     chunkIndex: number,
   ): Promise<ArrayBuffer>;
+  datasetCellEdits(handle: ProjectHandle, datasetId: string): Promise<DatasetCellEdit[]>;
+  datasetChunkRowCounts(handle: ProjectHandle, datasetId: string): Promise<number[]>;
 
   /** Prepare a local, temporary import; its bytes are sent as raw IPC chunks. */
   beginTextImport(handle: ProjectHandle, session: ImportTextDatasetSession): Promise<void>;

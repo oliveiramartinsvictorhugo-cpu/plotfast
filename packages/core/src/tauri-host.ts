@@ -16,6 +16,7 @@ import type {
 import { PlotFastHostError } from "./host.js";
 import { encodeImportChunkPayload } from "./import-protocol.js";
 import type { ProjectHandle, ProjectTree } from "./model.js";
+import { applyDatasetCellEditsToChunk } from "./dataset-chunk.js";
 
 /** Transporte estreito para permitir testar o mapeamento sem inicializar WebView. */
 export interface TauriBridge {
@@ -105,8 +106,25 @@ export class TauriHost implements PlotFastHost, PngExportHost {
     return this.bridge.invoke("figureSpec", { handle, figureId });
   }
 
-  readChunk(handle: ProjectHandle, datasetId: string, chunkIndex: number): Promise<ArrayBuffer> {
-    return this.bridge.readChunk({ handle, datasetId, chunkIndex });
+  async readChunk(handle: ProjectHandle, datasetId: string, chunkIndex: number): Promise<ArrayBuffer> {
+    const [buffer, edits, tree] = await Promise.all([
+      this.bridge.readChunk({ handle, datasetId, chunkIndex }),
+      this.datasetCellEdits(handle, datasetId),
+      this.projectTree(handle),
+    ]);
+    if (tree === undefined || tree === null) return buffer;
+    const measurement = [...tree.samples.flatMap((sample) => sample.measurements), ...tree.looseMeasurements]
+      .find((item) => item.datasetId === datasetId);
+    if (measurement?.columns === undefined || measurement.columns === null) return buffer;
+    return applyDatasetCellEditsToChunk(buffer, measurement.columns, edits, chunkIndex);
+  }
+
+  datasetCellEdits(handle: ProjectHandle, datasetId: string): Promise<import("./model.js").DatasetCellEdit[]> {
+    return this.bridge.invoke("datasetCellEdits", { handle, datasetId });
+  }
+
+  datasetChunkRowCounts(handle: ProjectHandle, datasetId: string): Promise<number[]> {
+    return this.bridge.invoke("datasetChunkRowCounts", { handle, datasetId });
   }
 
   beginTextImport(handle: ProjectHandle, session: ImportTextDatasetSession): Promise<void> {

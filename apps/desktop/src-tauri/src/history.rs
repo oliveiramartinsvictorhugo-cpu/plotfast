@@ -42,6 +42,25 @@ pub enum Command {
         n_rows: i64,
         n_chunks: i64,
     },
+    EditDatasetCells {
+        dataset_id: String,
+        edits: Vec<DatasetCellEdit>,
+    },
+    SetDatasetColumns {
+        dataset_id: String,
+        from: serde_json::Value,
+        to: serde_json::Value,
+    },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DatasetCellEdit {
+    pub chunk_index: i64,
+    pub row_index: u32,
+    pub column_id: String,
+    pub from: Option<String>,
+    pub to: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -85,6 +104,15 @@ enum Operation {
     SetDatasetActive {
         dataset_id: String,
         active: bool,
+    },
+    EditDatasetCells {
+        dataset_id: String,
+        edits: Vec<DatasetCellEdit>,
+    },
+    SetDatasetColumns {
+        dataset_id: String,
+        from: serde_json::Value,
+        to: serde_json::Value,
     },
 }
 
@@ -309,6 +337,14 @@ pub fn figure_spec(conn: &Connection, id: &str) -> Result<Option<String>, Histor
             row.get(0)
         })
         .optional()?)
+}
+
+pub fn dataset_cell_edits(conn: &Connection, dataset_id: &str) -> Result<Vec<DatasetCellEdit>, HistoryError> {
+    let mut statement = conn.prepare("SELECT chunk_index,row_index,column_id,value FROM dataset_cell_edit WHERE dataset_id=?1 ORDER BY chunk_index,row_index,column_id")?;
+    let edits = statement.query_map([dataset_id], |row| Ok(DatasetCellEdit {
+        chunk_index: row.get(0)?, row_index: row.get(1)?, column_id: row.get(2)?, from: None, to: row.get(3)?,
+    }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(edits)
 }
 
 pub fn create_checkpoint(conn: &mut Connection, name: &str) -> Result<i64, HistoryError> {
@@ -585,6 +621,69 @@ fn apply_operation(conn: &Connection, operation: &Operation) -> Result<Operation
             conn.execute("UPDATE dataset SET active=?1 WHERE id=?2", params![if *active { 1_i64 } else { 0_i64 }, dataset_id])?;
             Operation::SetDatasetActive { dataset_id: dataset_id.clone(), active: previous != 0 }
         }
+        Operation::EditDatasetCells { dataset_id, edits } => {
+            if edits.is_empty() || edits.len() > 500_000 {
+                return Err(HistoryError::InvalidOperation("lote de células vazio ou excessivo".into()));
+            }
+            let (n_chunks, columns_json): (i64, String) = conn.query_row(
+                "SELECT n_chunks,columns_json FROM dataset WHERE id=?1 AND active=1", [dataset_id], |row| Ok((row.get(0)?, row.get(1)?)),
+            ).optional()?.ok_or_else(|| HistoryError::InvalidOperation(format!("dataset inexistente: {dataset_id}")))?;
+            let columns: Vec<serde_json::Value> = from(&columns_json)?;
+            let mut seen = std::collections::HashSet::new();
+            let mut inverse = Vec::with_capacity(edits.len());
+            for edit in edits {
+                if edit.chunk_index < 0 || edit.chunk_index >= n_chunks || !seen.insert((edit.chunk_index, edit.row_index, edit.column_id.as_str())) {
+                    return Err(HistoryError::InvalidOperation("coordenada de célula inválida ou duplicada".into()));
+                }
+                let row_count: Vec<u8> = conn.query_row("SELECT substr(bytes,7,4) FROM dataset_chunk WHERE dataset_id=?1 AND chunk_index=?2", params![dataset_id, edit.chunk_index], |row| row.get(0))?;
+                if row_count.len() != 4 || edit.row_index >= u32::from_le_bytes(row_count.try_into().unwrap()) {
+                    return Err(HistoryError::InvalidOperation("linha de célula fora do bloco".into()));
+                }
+                let is_mask = edit.column_id == "__included__";
+                let column = columns.iter().find(|column| column.get("id").and_then(serde_json::Value::as_str) == Some(&edit.column_id));
+                if !is_mask && column.is_none() { return Err(HistoryError::InvalidOperation(format!("coluna inexistente: {}", edit.column_id))); }
+                if is_mask && edit.to.as_deref().is_some_and(|value| !matches!(value, "true" | "false")) {
+                    return Err(HistoryError::InvalidOperation("valor de máscara inválido".into()));
+                }
+                if column.and_then(|column| column.get("dataType")).and_then(serde_json::Value::as_str) == Some("numeric") {
+                    if let Some(value) = edit.to.as_deref().filter(|value| !value.trim().is_empty()) {
+                        if !value.trim().parse::<f64>().is_ok_and(f64::is_finite) { return Err(HistoryError::InvalidOperation("valor numérico não finito".into())); }
+                    }
+                }
+                let current: Option<String> = conn.query_row(
+                    "SELECT value FROM dataset_cell_edit WHERE dataset_id=?1 AND chunk_index=?2 AND row_index=?3 AND column_id=?4",
+                    params![dataset_id, edit.chunk_index, edit.row_index, edit.column_id], |row| row.get(0),
+                ).optional()?;
+                if current != edit.from {
+                    return Err(HistoryError::InvalidOperation(format!("célula divergente: {}", edit.column_id)));
+                }
+                if let Some(value) = &edit.to {
+                    conn.execute("INSERT INTO dataset_cell_edit(dataset_id,chunk_index,row_index,column_id,value) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(dataset_id,chunk_index,row_index,column_id) DO UPDATE SET value=excluded.value", params![dataset_id, edit.chunk_index, edit.row_index, edit.column_id, value])?;
+                } else {
+                    conn.execute("DELETE FROM dataset_cell_edit WHERE dataset_id=?1 AND chunk_index=?2 AND row_index=?3 AND column_id=?4", params![dataset_id, edit.chunk_index, edit.row_index, edit.column_id])?;
+                }
+                inverse.push(DatasetCellEdit { chunk_index: edit.chunk_index, row_index: edit.row_index, column_id: edit.column_id.clone(), from: edit.to.clone(), to: current });
+            }
+            conn.execute("UPDATE dataset SET revision=revision+1 WHERE id=?1", [dataset_id])?;
+            Operation::EditDatasetCells { dataset_id: dataset_id.clone(), edits: inverse }
+        }
+        Operation::SetDatasetColumns { dataset_id, from: expected, to: columns } => {
+            let current: String = conn.query_row("SELECT columns_json FROM dataset WHERE id=?1", [dataset_id], |row| row.get(0))?;
+            let parsed: serde_json::Value = from(&current)?;
+            if parsed != *expected || !columns.is_array() { return Err(HistoryError::InvalidOperation("cabeçalhos divergentes ou inválidos".into())); }
+            let list = columns.as_array().expect("validated array");
+            let mut ids = std::collections::HashSet::new();
+            let mut names = std::collections::HashSet::new();
+            for column in list {
+                let id = column.get("id").and_then(serde_json::Value::as_str).filter(|value| !value.is_empty());
+                let name = column.get("nameShort").and_then(serde_json::Value::as_str).filter(|value| !value.trim().is_empty());
+                if id.is_none() || name.is_none() || !ids.insert(id.unwrap()) || !names.insert(name.unwrap()) {
+                    return Err(HistoryError::InvalidOperation("IDs e nomes curtos de coluna devem ser únicos e não vazios".into()));
+                }
+            }
+            conn.execute("UPDATE dataset SET columns_json=?1, revision=revision+1 WHERE id=?2", params![to(columns)?, dataset_id])?;
+            Operation::SetDatasetColumns { dataset_id: dataset_id.clone(), from: columns.clone(), to: parsed }
+        }
     };
     Ok(inverse)
 }
@@ -626,6 +725,10 @@ fn to_operation(command: &Command) -> Operation {
             n_rows: *n_rows,
             n_chunks: *n_chunks,
         },
+        Command::EditDatasetCells { dataset_id, edits } => Operation::EditDatasetCells { dataset_id: dataset_id.clone(), edits: edits.clone() },
+        Command::SetDatasetColumns { dataset_id, from, to } => {
+            Operation::SetDatasetColumns { dataset_id: dataset_id.clone(), from: from.clone(), to: to.clone() }
+        }
     }
 }
 
@@ -881,6 +984,28 @@ mod tests {
         .unwrap_err();
         assert!(error.to_string().contains("versão ou ID inválido"));
         assert_eq!(history_state(&conn).unwrap().length, 0);
+    }
+
+    #[test]
+    fn dataset_cell_batch_is_atomic_and_undo_redo_restores_overlay_values() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        create_schema(&conn).unwrap();
+        conn.execute("INSERT INTO raw_file(id) VALUES ('r1')", []).unwrap();
+        conn.execute("INSERT INTO dataset(id,raw_file_id,columns_json,n_rows,n_chunks,chunk_bytes,revision,active) VALUES ('d1','r1',?1,1,1,262144,1,1)", [r#"[{"id":"x","nameShort":"X","dataType":"numeric"}]"#]).unwrap();
+        let mut chunk = vec![0; 26];
+        chunk[0..4].copy_from_slice(b"PFDS"); chunk[4..6].copy_from_slice(&1_u16.to_le_bytes());
+        chunk[6..10].copy_from_slice(&1_u32.to_le_bytes()); chunk[10..12].copy_from_slice(&1_u16.to_le_bytes());
+        chunk[12] = 0; chunk[13..17].copy_from_slice(&9_u32.to_le_bytes()); chunk[18..26].copy_from_slice(&300_f64.to_le_bytes());
+        conn.execute("INSERT INTO dataset_chunk(dataset_id,chunk_index,bytes) VALUES ('d1',0,?1)", [chunk]).unwrap();
+        let cmd = Command::EditDatasetCells { dataset_id: "d1".into(), edits: vec![DatasetCellEdit {
+            chunk_index: 0, row_index: 0, column_id: "x".into(), from: None, to: Some("301".into()),
+        }] };
+        apply_command(&mut conn, &cmd).unwrap();
+        assert_eq!(dataset_cell_edits(&conn, "d1").unwrap()[0].to.as_deref(), Some("301"));
+        undo(&mut conn).unwrap();
+        assert!(dataset_cell_edits(&conn, "d1").unwrap().is_empty());
+        redo(&mut conn).unwrap();
+        assert_eq!(dataset_cell_edits(&conn, "d1").unwrap()[0].to.as_deref(), Some("301"));
     }
 
     #[test]

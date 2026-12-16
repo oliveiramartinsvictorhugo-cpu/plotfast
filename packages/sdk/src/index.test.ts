@@ -7,6 +7,6 @@ describe("@plotfast/sdk — esqueleto", () => {
   });
 
   it("reexporta a versão de esquema do @plotfast/core", () => {
-    expect(TARGET_SCHEMA_VERSION).toBe(2);
+    expect(TARGET_SCHEMA_VERSION).toBe(3);
   });
 });

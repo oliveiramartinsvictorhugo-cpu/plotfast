@@ -86,6 +86,22 @@ fn read_chunk(
 }
 
 #[tauri::command]
+fn dataset_cell_edits(
+    state: State<'_, state::ProjectRegistry>,
+    handle: String,
+    dataset_id: String,
+) -> Result<Vec<history::DatasetCellEdit>, String> {
+    let hot = state.get(&handle).ok_or_else(|| "projeto não está aberto".to_string())?;
+    hot.with_conn(|conn| history::dataset_cell_edits(conn, &dataset_id).map_err(|error| error.to_string()))
+}
+
+#[tauri::command]
+fn dataset_chunk_row_counts(state: State<'_, state::ProjectRegistry>, handle: String, dataset_id: String) -> Result<Vec<u32>, String> {
+    let hot = state.get(&handle).ok_or_else(|| "projeto não está aberto".to_string())?;
+    hot.with_conn(|conn| tree::read_dataset_chunk_row_counts(conn, &dataset_id).map_err(|error| error.to_string()))
+}
+
+#[tauri::command]
 fn begin_text_import(
     state: State<'_, state::ProjectRegistry>,
     handle: String,
@@ -235,6 +251,8 @@ pub fn run() {
             project_tree,
             figure_spec,
             read_chunk,
+            dataset_cell_edits,
+            dataset_chunk_row_counts,
             begin_text_import,
             write_import_chunk,
             abort_text_import,
@@ -258,7 +276,7 @@ mod tests {
     fn application_id_is_plft() {
         // "PLFT" em ASCII, big-endian: 0x50 0x4C 0x46 0x54.
         assert_eq!(PLOTFAST_APPLICATION_ID, 0x504C_4654);
-        assert_eq!(PLOTFAST_SCHEMA_VERSION, 2);
+        assert_eq!(PLOTFAST_SCHEMA_VERSION, 3);
     }
 
     #[test]

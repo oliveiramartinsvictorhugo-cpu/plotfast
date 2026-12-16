@@ -16,6 +16,7 @@ import type {
   ProjectTree,
   SampleNode,
 } from "./model.js";
+import { applyDatasetCellEditsToChunk } from "./dataset-chunk.js";
 import {
   type Command,
   type CommandResult,
@@ -100,6 +101,8 @@ interface ProjectState {
   cursor: number;
   nextSeq: number;
   checkpoints: { name: string; seq: number }[];
+  cellEdits: Map<string, string | null>;
+  columnMetadata: Map<string, import("./model.js").DatasetColumn[]>;
   recovery: RecoveryReport | null;
 }
 
@@ -162,6 +165,8 @@ export class BrowserHost implements PlotFastHost {
       cursor: 0,
       nextSeq: 1,
       checkpoints: [],
+      cellEdits: new Map(),
+      columnMetadata: new Map(),
       recovery: seed.recovery ?? null,
     };
 
@@ -194,7 +199,28 @@ export class BrowserHost implements PlotFastHost {
     if (chunk === undefined) {
       throw new Error(`Bloco inexistente: ${datasetId}#${chunkIndex}`);
     }
-    return chunk;
+    const columns = state.importedDatasets.get(datasetId)?.command.columns
+      ?? state.columnMetadata.get(datasetId)
+      ?? [...state.samples.values()].flatMap((sample) => sample.measurements).concat(state.looseMeasurements).find((item) => item.datasetId === datasetId)?.columns
+      ?? [];
+    if (columns.length === 0) return chunk;
+    return applyDatasetCellEditsToChunk(chunk, columns, await this.datasetCellEdits(handle, datasetId), chunkIndex);
+  }
+
+  async datasetCellEdits(handle: ProjectHandle, datasetId: string): Promise<import("./model.js").DatasetCellEdit[]> {
+    const state = this.get(handle);
+    const prefix = `${datasetId}:`;
+    return [...state.cellEdits.entries()].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => {
+      const [, chunkIndex, rowIndex, ...column] = key.split(":");
+      return { chunkIndex: Number(chunkIndex), rowIndex: Number(rowIndex), columnId: column.join(":"), from: null, to: value };
+    });
+  }
+
+  async datasetChunkRowCounts(handle: ProjectHandle, datasetId: string): Promise<number[]> {
+    const state = this.get(handle);
+    const chunks = state.chunks[datasetId] ?? state.importedDatasets.get(datasetId)?.chunks;
+    if (chunks === undefined) throw new Error(`Dataset inexistente: ${datasetId}`);
+    return chunks.map((chunk) => new DataView(chunk).getUint32(6, true));
   }
 
   async beginTextImport(handle: ProjectHandle, session: ImportTextDatasetSession): Promise<void> {
@@ -462,6 +488,28 @@ function applyOp(state: ProjectState, op: Op): Op {
       dataset.active = op.active;
       return { kind: "SetDatasetActive", datasetId: op.datasetId, active: previous };
     }
+    case "EditDatasetCells": {
+      const inverseEdits = op.edits.map((edit) => {
+        const key = `${op.datasetId}:${edit.chunkIndex}:${edit.rowIndex}:${edit.columnId}`;
+        const current = state.cellEdits.get(key) ?? null;
+        if (current !== edit.from) throw new Error(`Célula divergente: ${key}`);
+        if (edit.to === null) state.cellEdits.delete(key);
+        else state.cellEdits.set(key, edit.to);
+        return { ...edit, from: edit.to, to: current };
+      });
+      return { kind: "EditDatasetCells", datasetId: op.datasetId, edits: inverseEdits };
+    }
+    case "SetDatasetColumns": {
+      const current = state.columnMetadata.get(op.datasetId)
+        ?? state.importedDatasets.get(op.datasetId)?.command.columns
+        ?? state.looseMeasurements.find((measurement) => measurement.datasetId === op.datasetId)?.columns
+        ?? [];
+      if (JSON.stringify(current) !== JSON.stringify(op.from)) throw new Error(`Cabeçalhos divergentes: ${op.datasetId}`);
+      state.columnMetadata.set(op.datasetId, op.to);
+      const dataset = state.importedDatasets.get(op.datasetId);
+      if (dataset !== undefined) dataset.command = { ...dataset.command, columns: op.to };
+      return { kind: "SetDatasetColumns", datasetId: op.datasetId, from: op.to, to: current };
+    }
   }
 }
 
@@ -490,8 +538,8 @@ function buildTree(state: ProjectState): ProjectTree {
         nRows: command.nRows,
         nChunks: command.nChunks,
         datasetRevision: 1,
-        columns: command.columns,
-        hasInclusionMask: false,
+        columns: state.columnMetadata.get(command.datasetId) ?? command.columns,
+        hasInclusionMask: [...state.cellEdits.keys()].some((key) => key.startsWith(`${command.datasetId}:`) && key.endsWith(":__included__")),
       })),
     ],
   };

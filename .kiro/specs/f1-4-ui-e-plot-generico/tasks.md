@@ -39,17 +39,16 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
 - [x] Testar importação, projeto somente leitura, undo/redo da referência
   derivada, reabertura e que arrays numéricos não passem em JSON.
 
-## [ ] 4. Grid, cabeçalhos e edição pelo Host (R3, R4, R9)
+## [x] 4. Grid, cabeçalhos e edição pelo Host (R3, R4, R9)
 
-- [ ] Montar Glide Data Grid sobre buffers/revisões sem espelhar dados massivos
+- [x] Montar Glide Data Grid sobre buffers/revisões sem espelhar dados massivos
   no estado React; implementar os cabeçalhos de coluna da Seção 11.
-- [ ] Implementar menu/designações de coluna, edição de célula, máscara, busca,
+- [x] Implementar menu/designações de coluna, edição de célula, máscara, busca,
   ordenação/filtro por índices, cópia TSV e colagem Excel/LibreOffice/tabular.
-- [ ] Adicionar comandos Host para edição/colagem/metadados/designações/máscara;
+- [x] Adicionar comandos Host para edição/colagem/metadados/designações/máscara;
   um paste grande deve ser um comando atômico com inverso completo.
-- [ ] Executar a avaliação F1-1 de desempenho e acessibilidade do grid; criar
-  tabela HTML paginada fallback se leitores de tela não obtiverem cabeçalhos/
-  células de forma utilizável.
+- [~] Avaliação manual F1-1 de NVDA e medição de 1M×10/colagem 100k pendentes;
+  fallback de tabela HTML paginada implementado para a inspeção de acessibilidade.
 
 ## [ ] 5. Fórmulas vetoriais seguras (R5, R9)
 

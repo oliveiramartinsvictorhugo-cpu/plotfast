@@ -12,6 +12,7 @@ export type TextEncoding = "utf-8" | "latin1";
 export type TextDelimiter = "," | ";" | "\t";
 export type DecimalSeparator = "." | ",";
 export type DatasetColumnType = "numeric" | "text";
+export type DatasetColumnRole = "unassigned" | "x" | "y" | "xError" | "yError" | "z" | "label" | "group" | "ignore";
 
 /** Metadata only; array values stay in versioned binary dataset chunks. */
 export interface DatasetColumn {
@@ -20,8 +21,10 @@ export interface DatasetColumn {
   nameLong: string;
   unit: string | null;
   comment: string | null;
-  role: "unassigned";
+  role: DatasetColumnRole;
   dataType: DatasetColumnType;
+  width?: number;
+  storageIndex?: number;
 }
 
 export interface TextImportOptions {
@@ -45,6 +48,21 @@ export interface ImportTextDatasetCommand {
   columns: DatasetColumn[];
   nRows: number;
   nChunks: number;
+}
+
+/** A cell edit is addressed within a binary chunk, keeping row arrays off IPC. */
+export interface DatasetCellEdit {
+  chunkIndex: number;
+  rowIndex: number;
+  columnId: string;
+  from: string | null;
+  to: string | null;
+}
+
+export interface EditDatasetCellsCommand {
+  kind: "EditDatasetCells";
+  datasetId: string;
+  edits: DatasetCellEdit[];
 }
 
 export interface ImportTextDatasetSession {

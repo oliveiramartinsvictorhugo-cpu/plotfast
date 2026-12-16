@@ -105,7 +105,7 @@ pub fn build_tree(conn: &Connection) -> Result<ProjectTree> {
     })?;
     let mut measurements_stmt = conn.prepare(
         "SELECT m.id, m.technique, m.instrument_profile, m.acquired_at, d.id, d.n_rows, d.n_chunks,
-                d.revision, d.columns_json, d.included_mask IS NOT NULL
+                d.revision, d.columns_json, (d.included_mask IS NOT NULL OR EXISTS(SELECT 1 FROM dataset_cell_edit e WHERE e.dataset_id=d.id AND e.column_id='__included__'))
          FROM measurement m LEFT JOIN raw_file r ON r.measurement_id=m.id
          LEFT JOIN dataset d ON d.raw_file_id=r.id WHERE m.sample_id=?1 AND (d.id IS NULL OR d.active=1) ORDER BY m.id",
     )?;
@@ -124,7 +124,7 @@ pub fn build_tree(conn: &Connection) -> Result<ProjectTree> {
     }
     let loose_measurements = conn.prepare(
         "SELECT m.id, m.technique, m.instrument_profile, m.acquired_at, d.id, d.n_rows, d.n_chunks,
-                d.revision, d.columns_json, d.included_mask IS NOT NULL
+                d.revision, d.columns_json, (d.included_mask IS NOT NULL OR EXISTS(SELECT 1 FROM dataset_cell_edit e WHERE e.dataset_id=d.id AND e.column_id='__included__'))
          FROM measurement m LEFT JOIN raw_file r ON r.measurement_id=m.id
          LEFT JOIN dataset d ON d.raw_file_id=r.id WHERE m.sample_id IS NULL AND (d.id IS NULL OR d.active=1) ORDER BY m.id",
     )?.query_map([], measurement_from_row)?.collect::<Result<Vec<_>>>()?;
@@ -177,6 +177,18 @@ pub fn read_dataset_chunk(
     blob.read_exact(&mut bytes)
         .map_err(|_| rusqlite::Error::InvalidQuery)?;
     Ok(bytes)
+}
+
+pub fn read_dataset_chunk_row_counts(conn: &Connection, dataset_id: &str) -> Result<Vec<u32>> {
+    let mut statement = conn.prepare("SELECT chunk_index,substr(bytes,7,4) FROM dataset_chunk WHERE dataset_id=?1 ORDER BY chunk_index")?;
+    let rows = statement.query_map([dataset_id], |row| {
+        let index: i64 = row.get(0)?;
+        let bytes: Vec<u8> = row.get(1)?;
+        if bytes.len() != 4 || index < 0 { return Err(rusqlite::Error::InvalidQuery); }
+        Ok((index as usize, u32::from_le_bytes(bytes.try_into().unwrap())))
+    })?.collect::<rusqlite::Result<Vec<_>>>()?;
+    if rows.iter().enumerate().any(|(index, (actual, _))| index != *actual) { return Err(rusqlite::Error::InvalidQuery); }
+    Ok(rows.into_iter().map(|(_, count)| count).collect())
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { StorageLike } from "@plotfast/ui";
 import { FigureEditor } from "./FigureEditor.js";
 import { TextImportWizard } from "./TextImportWizard.js";
+import { DatasetTable } from "./DatasetTable.js";
 import { DesktopFigureAdapter } from "./figure-adapter.js";
 import {
   loadWorkspaceLayout,
@@ -185,6 +186,7 @@ interface WorkspacePanelContextValue {
   handle: string | null;
   readOnly: boolean;
   onImported: () => Promise<void>;
+  onTableHistory: (history: HistoryState) => void;
 }
 
 const WorkspacePanelContext = createContext<WorkspacePanelContextValue | null>(null);
@@ -210,7 +212,10 @@ function FigureDockPanel(): React.JSX.Element {
 }
 
 function TableDockPanel(): React.JSX.Element {
-  return <EmptyWorkspacePanel title="Tabela" detail="A planilha em canvas será integrada na próxima etapa de dados." />;
+  const context = useWorkspacePanelContext();
+  const measurements = [...(context.tree?.samples.flatMap((sample) => sample.measurements) ?? []), ...(context.tree?.looseMeasurements ?? [])];
+  return <DatasetTable host={host} handle={context.handle} readOnly={context.readOnly} measurements={measurements}
+    onHistory={context.onTableHistory} onChanged={context.onImported} />;
 }
 
 function AnalysisDockPanel(): React.JSX.Element {
@@ -347,6 +352,7 @@ export function App(): React.JSX.Element {
       if (direction === "undo") await figureAdapter.controller.undo();
       else await figureAdapter.controller.redo();
       setHistory(await figureAdapter.historyState());
+      await refreshTree();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -365,7 +371,7 @@ export function App(): React.JSX.Element {
 
   const panelContext = useMemo<WorkspacePanelContextValue>(() => ({
     path, setPath, busy, error, onSubmit: (event) => { void openProject(event); },
-    tree, figureAdapter, onHistoryChange: setHistory, handle, readOnly, onImported: refreshTree,
+    tree, figureAdapter, onHistoryChange: setHistory, handle, readOnly, onImported: refreshTree, onTableHistory: setHistory,
   }), [path, busy, error, openProject, tree, figureAdapter, handle, readOnly, refreshTree]);
 
   return (

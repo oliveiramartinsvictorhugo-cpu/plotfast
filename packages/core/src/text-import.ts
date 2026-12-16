@@ -240,6 +240,7 @@ export function prepareTextImport(bytes: Uint8Array, settings: TextImportSetting
       comment: null,
       role: "unassigned",
       dataType: numeric ? "numeric" : "text",
+      storageIndex: index,
     };
   });
   const chunks = parsed.errors.length === 0 ? makeChunks(rows, columns, settings.decimalSeparator) : [];

@@ -14,7 +14,7 @@ pub const PLOTFAST_APPLICATION_ID: i32 = 0x504C_4654;
 
 /// Versão do esquema de produção, gravada em `user_version`. Migração só para
 /// frente: versão maior abre em somente leitura (R3.4).
-pub const PLOTFAST_SCHEMA_VERSION: i32 = 2;
+pub const PLOTFAST_SCHEMA_VERSION: i32 = 3;
 
 /// Tamanho de bloco do BLOB dos arrays (ADR-0005; confirmado pelo Spike F0-4:
 /// 256 KiB, sem compressão inicial). Os arrays nunca viram JSON de números.
@@ -74,6 +74,14 @@ pub fn create_schema(conn: &Connection) -> Result<()> {
             chunk_index INTEGER,
             bytes BLOB,
             PRIMARY KEY (dataset_id, chunk_index)
+        );
+        CREATE TABLE dataset_cell_edit (
+            dataset_id TEXT NOT NULL REFERENCES dataset(id),
+            chunk_index INTEGER NOT NULL,
+            row_index INTEGER NOT NULL,
+            column_id TEXT NOT NULL,
+            value TEXT,
+            PRIMARY KEY(dataset_id,chunk_index,row_index,column_id)
         );
         CREATE TABLE step (
             id TEXT PRIMARY KEY,
@@ -136,7 +144,7 @@ pub fn create_schema(conn: &Connection) -> Result<()> {
 /// Migra esquemas suportados para o formato atual, sem descartar dados.
 pub fn migrate_schema(conn: &mut rusqlite::Connection, from_version: i32) -> Result<()> {
     if from_version == PLOTFAST_SCHEMA_VERSION { return Ok(()); }
-    if from_version != 1 {
+    if !(1..PLOTFAST_SCHEMA_VERSION).contains(&from_version) {
         return Err(rusqlite::Error::InvalidParameterName(format!(
             "migração de esquema não suportada: {from_version}"
         )));
@@ -154,6 +162,7 @@ pub fn migrate_schema(conn: &mut rusqlite::Connection, from_version: i32) -> Res
     if !columns.iter().any(|column| column == "included_mask") {
         tx.execute("ALTER TABLE dataset ADD COLUMN included_mask BLOB", [])?;
     }
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS dataset_cell_edit (dataset_id TEXT NOT NULL REFERENCES dataset(id), chunk_index INTEGER NOT NULL, row_index INTEGER NOT NULL, column_id TEXT NOT NULL, value TEXT, PRIMARY KEY(dataset_id,chunk_index,row_index,column_id));")?;
     if !columns.iter().any(|column| column == "active") {
         tx.execute("ALTER TABLE dataset ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1))", [])?;
     }
