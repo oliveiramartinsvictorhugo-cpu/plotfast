@@ -62,13 +62,13 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
   erro, e cobrir dependências, NaN, erro, convenções e undo/redo.
 - [~] Inspeção manual de acessibilidade com NVDA no WebView/GUI pendente.
 
-## [ ] 6. Estatística descritiva (R6)
+## [x] 6. Estatística descritiva (R6)
 
-- [ ] Implementar `n`, soma, média, mediana, variância e desvio padrão amostral,
+- [x] Implementar `n`, soma, média, mediana, variância e desvio padrão amostral,
   erro padrão, min/máx e contagem de valores ignorados.
-- [ ] Definir método de quartis/percentis, unidades e convenções de indefinição;
+- [x] Definir método de quartis/percentis, unidades e convenções de indefinição;
   mostrar método, população incluída e contagens na UI.
-- [ ] Testar valores finitos/vazios/erro/máscara e limites de amostra sem
+- [x] Testar valores finitos/vazios/erro/máscara e limites de amostra sem
   declarar significância nem remover outlier.
 
 ## [ ] 7. Figura genérica, hotbar e Inspetor (R7, R9)

@@ -69,4 +69,6 @@ export { applyDatasetCellEditsToChunk, decodeDatasetChunk } from "./dataset-chun
 export type { DecodedDatasetChunk } from "./dataset-chunk.js";
 export { compileFormula, evaluateFormula, evaluateFormulaGraph, formulaOrder, formulaUnitWarning, FORMULA_LIMITS, FORMULA_VERSION, FORMULA_NAN_SENTINEL, FormulaSyntaxError } from "./formula.js";
 export type { CompiledFormula, FormulaColumnDefinition, FormulaColumnInput, FormulaDiagnostic, FormulaEvaluation, FormulaNode } from "./formula.js";
+export { descriptiveStatistics, describeValues, QUANTILE_METHOD } from "./statistics.js";
+export type { DescriptiveStatistics, DetailedStatistics } from "./statistics.js";
 export type { PreparedTextImport, TextImportError, TextImportSettings } from "./text-import.js";
