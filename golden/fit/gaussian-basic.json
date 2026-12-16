@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "gaussian-basic",
+  "model": "gaussian",
+  "modelVersion": "1.0.0",
+  "input": {
+    "x": [-2, -1, 0, 1, 2, 3],
+    "y": [0.770670566473225, 1.713061319425267, 2.5, 1.713061319425267, 0.770670566473225, 0.522217993076484],
+    "include": [1, 1, 1, 1, 1, 1],
+    "weightMode": "none",
+    "initial": { "baseline": 0.2, "amplitude": 1.5, "center": 0.2, "sigma": 1.2 }
+  },
+  "expected": {
+    "status": "converged",
+    "params": [
+      { "name": "baseline", "value": 0.5 },
+      { "name": "amplitude", "value": 2 },
+      { "name": "center", "value": 0 },
+      { "name": "sigma", "value": 1 }
+    ],
+    "cost": 0,
+    "rss": 0
+  },
+  "tolerance": {
+    "params": { "abs": 1e-6, "rel": 1e-6 },
+    "cost": { "abs": 1e-18, "rel": 1e-18 },
+    "rss": { "abs": 1e-18, "rel": 1e-18 }
+  },
+  "basis": {
+    "equation": "y = baseline + amplitude*exp(-0.5*((x-center)/sigma)^2)",
+    "truth": { "baseline": 0.5, "amplitude": 2, "center": 0, "sigma": 1 },
+    "toleranceRationale": "Hipótese pré-declarada: 1e-6 para parâmetros e 1e-18 para métricas em dados sem ruído, considerando arredondamento binário e convergência não linear.",
+    "oracle": { "kind": "analytic-closed-form", "version": "equation-v1" }
+  },
+  "reviewedBy": ""
+}

@@ -47,14 +47,14 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
 - [x] Implementar posto/condição/covariância local conforme critérios definidos,
   ou emitir aviso e omitir incerteza quando não estimável.
 
-## [ ] 5. Casos dourados pré-declarados (R4)
+## [x] 5. Casos dourados pré-declarados (R4)
 
-- [ ] Definir schema e documentação curta em `golden/fit/README.md`.
-- [ ] Criar caso sintético linear com resposta analítica, caso gaussiano e caso
+- [x] Definir schema e documentação curta em `golden/fit/README.md`.
+- [x] Criar caso sintético linear com resposta analítica, caso gaussiano e caso
   exponencial, cada qual com entradas/esperados/tolerâncias/base/oráculo.
-- [ ] Manter `reviewedBy` vazio até revisão de domínio; explicar nos arquivos e
+- [x] Manter `reviewedBy` vazio até revisão de domínio; explicar nos arquivos e
   no devlog que a revisão ainda está pendente.
-- [ ] Adicionar validador/comparador que mostre diferenças sem modificar
+- [x] Adicionar validador/comparador que mostre diferenças sem modificar
   valores esperados.
 
 ## [ ] 6. Cobertura nativa e TypeScript (R1–R5)
