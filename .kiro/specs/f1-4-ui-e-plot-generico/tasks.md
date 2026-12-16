@@ -15,17 +15,17 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
   que cor de série nunca é cor semântica de aviso/erro.
 - [x] Revisar gates F0-1 Tarefas 5–7 e ADR-0002; manter pendências explícitas.
 
-## [ ] 2. Casca desktop Dockview (R1)
+## [x] 2. Casca desktop Dockview (R1)
 
-- [ ] Substituir a página de demonstração por shell e início baseados na
+- [x] Substituir a página de demonstração por shell e início baseados na
   anatomia da Seção 10/mockup Início: título, busca, trilho, explorador, área
   central, Inspetor e status.
-- [ ] Registrar painéis React de Início, Tabela, Gráfico, Análise/Ajuste e
+- [x] Registrar painéis React de Início, Tabela, Gráfico, Análise/Ajuste e
   Inspetor no Dockview; criar layout inicial e comportamentos de recolher,
   dividir, redimensionar, mover e destacar.
-- [ ] Versionar `toJSON`/`fromJSON` do Dockview como preferência local e cobrir
+- [x] Versionar `toJSON`/`fromJSON` do Dockview como preferência local e cobrir
   layout inválido, ids conhecidos e restauração do layout inicial.
-- [ ] Implementar responsividade e recolhimento dos painéis laterais sem perder
+- [x] Implementar responsividade e recolhimento dos painéis laterais sem perder
   foco, seleção ou conteúdo.
 
 ## [ ] 3. Contrato de dataset, importação e persistência binária (R3, R9)

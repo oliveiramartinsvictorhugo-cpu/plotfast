@@ -1,28 +1,268 @@
-import { TauriHost, type ProjectTree } from "@plotfast/core";
-import { useEffect, useState } from "react";
+import { DockviewReact, themeDark, themeLight, type DockviewApi, type DockviewReadyEvent } from "dockview-react";
+import { TauriHost, type HistoryState, type ProjectTree } from "@plotfast/core";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { StorageLike } from "@plotfast/ui";
 import { FigureEditor } from "./FigureEditor.js";
 import { DesktopFigureAdapter } from "./figure-adapter.js";
+import {
+  loadWorkspaceLayout,
+  saveWorkspaceLayout,
+  WORKSPACE_PANEL_IDS,
+  type WorkspacePanelId,
+} from "./workspace-layout.js";
 
 const host = new TauriHost();
+
+function preferenceStorage(): StorageLike {
+  try {
+    return window.localStorage;
+  } catch {
+    return { getItem: () => null, setItem: () => undefined };
+  }
+}
+
+function addWorkspacePanel(api: DockviewApi, id: WorkspacePanelId, activate = false): void {
+  if (api.getPanel(id) !== undefined) {
+    if (activate) api.getPanel(id)?.api.setActive();
+    return;
+  }
+
+  if (id === "home") {
+    api.addPanel({ id, component: id, title: "Início", inactive: !activate, minimumWidth: 420 });
+    return;
+  }
+
+  if (api.getPanel("home") === undefined) addWorkspacePanel(api, "home");
+  if (id === "figure" || id === "table") {
+    api.addPanel({
+      id,
+      component: id,
+      title: id === "figure" ? "Gráfico" : "Tabela",
+      position: { referencePanel: "home", direction: "within" },
+      inactive: !activate,
+    });
+    return;
+  }
+
+  if (api.getPanel("figure") === undefined) addWorkspacePanel(api, "figure");
+  if (id === "analysis") {
+    api.addPanel({
+      id, component: id, title: "Análise / Ajuste",
+      position: { referencePanel: "figure", direction: "below" },
+      initialHeight: 220, minimumHeight: 160, inactive: !activate,
+    });
+  } else {
+    api.addPanel({
+      id, component: id, title: "Inspetor",
+      position: { referencePanel: "figure", direction: "right" },
+      initialWidth: 320, minimumWidth: 280, maximumWidth: 480, inactive: !activate,
+    });
+  }
+}
+
+function createInitialLayout(api: DockviewApi): void {
+  for (const id of WORKSPACE_PANEL_IDS) addWorkspacePanel(api, id, id === "home");
+}
+
+function Explorer({ tree, onOpenFigure }: { tree: ProjectTree | null; onOpenFigure: () => void }): React.JSX.Element {
+  return (
+    <aside className="workspace-explorer" aria-label="Explorador do projeto">
+      <div className="explorer-heading"><span>Explorador</span><span className="eyebrow">LOCAL</span></div>
+      {tree === null ? (
+        <p className="explorer-empty">Abra um projeto para ver amostras, medições e figuras.</p>
+      ) : (
+        <div className="explorer-tree">
+          <div className="explorer-group-label">AMOSTRAS</div>
+          {tree.samples.map((sample) => (
+            <section className="explorer-sample" key={sample.id}>
+              <strong title={sample.name}>{sample.name}</strong>
+              {sample.formula !== null && <small>{sample.formula}</small>}
+              {sample.measurements.map((measurement) => (
+                <button className="explorer-item" key={measurement.id} onClick={onOpenFigure}>
+                  <span aria-hidden="true">◦</span>{measurement.technique} · {measurement.id}
+                </button>
+              ))}
+            </section>
+          ))}
+          {tree.looseMeasurements.length > 0 && <div className="explorer-group-label">DADOS AVULSOS</div>}
+          {tree.looseMeasurements.map((measurement) => (
+            <button className="explorer-item" key={measurement.id} onClick={onOpenFigure}>
+              <span aria-hidden="true">◦</span>{measurement.technique} · {measurement.id}
+            </button>
+          ))}
+          <button className="explorer-item explorer-figure" onClick={onOpenFigure}>
+            <span aria-hidden="true">▧</span>Figura DRX
+          </button>
+        </div>
+      )}
+    </aside>
+  );
+}
+
+function HomePanel({
+  path, setPath, busy, error, onSubmit,
+}: {
+  path: string;
+  setPath: (path: string) => void;
+  busy: boolean;
+  error: string | null;
+  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+}): React.JSX.Element {
+  return (
+    <section className="home-panel">
+      <div className="home-welcome">
+        <span className="eyebrow">AMBIENTE CIENTÍFICO LOCAL</span>
+        <h1>PlotFast Desktop</h1>
+        <p>Organize dados, explore figuras e prepare análises em um único espaço de trabalho.</p>
+      </div>
+      <div className="home-card">
+        <h2>Abrir projeto</h2>
+        <p>Continue um projeto científico local <code>.plotfast</code>.</p>
+        <form className="open-form" onSubmit={onSubmit}>
+          <label htmlFor="project-path">Caminho do projeto</label>
+          <div className="project-open-row">
+            <input id="project-path" value={path} onChange={(event) => setPath(event.target.value)} required />
+            <button type="submit" disabled={busy}>{busy ? "Abrindo…" : "Abrir projeto"}</button>
+          </div>
+        </form>
+        {error !== null && <p className="error" role="alert">Erro ao abrir o projeto: {error}</p>}
+      </div>
+      <div className="home-modules">
+        <h2>Espaço de trabalho</h2>
+        <div className="module-cards">
+          <article><span aria-hidden="true">▦</span><strong>Tabela</strong><small>Dados tabulares</small></article>
+          <article><span aria-hidden="true">⌁</span><strong>Gráfico</strong><small>Figura científica</small></article>
+          <article><span aria-hidden="true">ƒ</span><strong>Análise</strong><small>Ajuste e resultados</small></article>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function EmptyWorkspacePanel({ title, detail }: { title: string; detail: string }): React.JSX.Element {
+  return (
+    <section className="empty-workspace-panel">
+      <span className="empty-panel-icon" aria-hidden="true">◌</span>
+      <h2>{title}</h2>
+      <p>{detail}</p>
+    </section>
+  );
+}
+
+function InspectorPanel({ tree, figureAdapter }: { tree: ProjectTree | null; figureAdapter: DesktopFigureAdapter | null }): React.JSX.Element {
+  return (
+    <section className="inspector-panel">
+      <header><span className="eyebrow">CONTEXTO</span><h2>Inspetor</h2></header>
+      {tree === null ? (
+        <p>Abra um projeto para inspecionar seus objetos.</p>
+      ) : figureAdapter === null ? (
+        <p>Selecione um objeto no explorador ou em uma figura.</p>
+      ) : (
+        <>
+          <h3>Figura DRX</h3>
+          <dl><dt>Painéis</dt><dd>{figureAdapter.controller.snapshot().spec.panels.length}</dd>
+            <dt>Objetos</dt><dd>{figureAdapter.controller.snapshot().spec.objects.length}</dd></dl>
+        </>
+      )}
+    </section>
+  );
+}
+
+interface WorkspacePanelContextValue {
+  path: string;
+  setPath: (path: string) => void;
+  busy: boolean;
+  error: string | null;
+  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+  tree: ProjectTree | null;
+  figureAdapter: DesktopFigureAdapter | null;
+  onHistoryChange: (history: HistoryState) => void;
+}
+
+const WorkspacePanelContext = createContext<WorkspacePanelContextValue | null>(null);
+
+function useWorkspacePanelContext(): WorkspacePanelContextValue {
+  const context = useContext(WorkspacePanelContext);
+  if (context === null) throw new Error("Workspace panel rendered outside its provider");
+  return context;
+}
+
+function HomeDockPanel(): React.JSX.Element {
+  const context = useWorkspacePanelContext();
+  return <HomePanel path={context.path} setPath={context.setPath} busy={context.busy}
+    error={context.error} onSubmit={context.onSubmit} />;
+}
+
+function FigureDockPanel(): React.JSX.Element {
+  const { figureAdapter, onHistoryChange } = useWorkspacePanelContext();
+  return figureAdapter === null
+    ? <EmptyWorkspacePanel title="Gráfico" detail="Abra um projeto em Início para carregar a figura." />
+    : <FigureEditor adapter={figureAdapter} onHistoryChange={onHistoryChange} />;
+}
+
+function TableDockPanel(): React.JSX.Element {
+  return <EmptyWorkspacePanel title="Tabela" detail="A planilha em canvas será integrada na próxima etapa de dados." />;
+}
+
+function AnalysisDockPanel(): React.JSX.Element {
+  return <EmptyWorkspacePanel title="Análise / Ajuste" detail="O painel será conectado a packages/fit nas etapas de análise." />;
+}
+
+function InspectorDockPanel(): React.JSX.Element {
+  const { tree, figureAdapter } = useWorkspacePanelContext();
+  return <InspectorPanel tree={tree} figureAdapter={figureAdapter} />;
+}
+
+const WORKSPACE_COMPONENTS = {
+  home: HomeDockPanel,
+  table: TableDockPanel,
+  figure: FigureDockPanel,
+  analysis: AnalysisDockPanel,
+  inspector: InspectorDockPanel,
+};
 
 export function App(): React.JSX.Element {
   const [path, setPath] = useState("");
   const [handle, setHandle] = useState<string | null>(null);
   const [tree, setTree] = useState<ProjectTree | null>(null);
   const [figureAdapter, setFigureAdapter] = useState<DesktopFigureAdapter | null>(null);
+  const [history, setHistory] = useState<HistoryState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [explorerCollapsed, setExplorerCollapsed] = useState(false);
+  const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">(() =>
+    document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+  const [activePanelId, setActivePanelId] = useState<WorkspacePanelId>("home");
+  const dockApi = useRef<DockviewApi | null>(null);
+  const storage = useMemo(preferenceStorage, []);
 
   useEffect(() => () => {
     if (handle !== null) void host.closeProject(handle);
   }, [handle]);
 
-  async function openProject(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      setResolvedTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (figureAdapter === null) {
+      setHistory(null);
+      return;
+    }
+    void figureAdapter.historyState().then(setHistory).catch(() => setHistory(null));
+  }, [figureAdapter]);
+
+  const openProject = useCallback(async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     setBusy(true);
     setError(null);
     setTree(null);
     setFigureAdapter(null);
+    setHistory(null);
     if (handle !== null) {
       await host.closeProject(handle).catch(() => undefined);
       setHandle(null);
@@ -39,44 +279,139 @@ export function App(): React.JSX.Element {
       setHandle(opened.handle);
       setTree(opened.tree);
       setFigureAdapter(figure);
+      dockApi.current?.getPanel("figure")?.api.setActive();
+      setActivePanelId("figure");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setBusy(false);
     }
+  }, [handle, path]);
+
+  const activatePanel = useCallback((id: WorkspacePanelId): void => {
+    if (dockApi.current === null) return;
+    addWorkspacePanel(dockApi.current, id, true);
+    setActivePanelId(id);
+  }, []);
+
+  const onDockviewReady = useCallback((event: DockviewReadyEvent): void => {
+    dockApi.current = event.api;
+    const saved = loadWorkspaceLayout(storage);
+    let restored = false;
+    if (saved !== null) {
+      try {
+        event.api.fromJSON(saved);
+        restored = true;
+      } catch {
+        event.api.clear();
+      }
+    }
+    if (!restored) createInitialLayout(event.api);
+    const active = event.api.panels.find((panel) => panel.api.isActive)?.id;
+    if (active !== undefined && WORKSPACE_PANEL_IDS.includes(active as WorkspacePanelId)) {
+      setActivePanelId(active as WorkspacePanelId);
+    }
+    const persist = (): void => {
+      if (event.api.totalPanels > 0) saveWorkspaceLayout(storage, event.api.toJSON());
+    };
+    event.api.onDidActivePanelChange(({ panel }) => {
+      if (panel !== undefined && WORKSPACE_PANEL_IDS.includes(panel.id as WorkspacePanelId)) {
+        setActivePanelId(panel.id as WorkspacePanelId);
+      }
+    });
+    event.api.onDidLayoutChange(persist);
+    persist();
+  }, [storage]);
+
+  async function runHistory(direction: "undo" | "redo"): Promise<void> {
+    if (figureAdapter === null) return;
+    try {
+      if (direction === "undo") await figureAdapter.controller.undo();
+      else await figureAdapter.controller.redo();
+      setHistory(await figureAdapter.historyState());
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
   }
 
+  function executeSearch(event: React.KeyboardEvent<HTMLInputElement>): void {
+    if (event.key !== "Enter") return;
+    const query = event.currentTarget.value.trim().toLocaleLowerCase();
+    const target: WorkspacePanelId | undefined = query.includes("tabel") ? "table"
+      : query.includes("gráf") || query.includes("graf") ? "figure"
+      : query.includes("ajuste") || query.includes("anál") || query.includes("anal") ? "analysis"
+      : query.includes("insp") ? "inspector"
+      : query.length > 0 ? "home" : undefined;
+    if (target !== undefined) activatePanel(target);
+  }
+
+  const panelContext = useMemo<WorkspacePanelContextValue>(() => ({
+    path, setPath, busy, error, onSubmit: (event) => { void openProject(event); },
+    tree, figureAdapter, onHistoryChange: setHistory,
+  }), [path, busy, error, openProject, tree, figureAdapter]);
+
   return (
-    <main className="app">
-      <h1>PlotFast Desktop</h1>
-      <p className="subtitle">Abra um projeto <code>.plotfast</code> pela ponte PlotFastHost.</p>
-      <form className="open-form" onSubmit={(event) => void openProject(event)}>
-        <label htmlFor="project-path">Caminho do projeto</label>
-        <input id="project-path" value={path} onChange={(event) => setPath(event.target.value)} required />
-        <button type="submit" disabled={busy}>{busy ? "Abrindo…" : "Abrir projeto"}</button>
-      </form>
-      {error !== null && <p className="error">Erro ao abrir o projeto: {error}</p>}
-      {tree !== null && (
-        <section className="tree">
-          <h2>{tree.sampleCount} amostra(s), {tree.measurementCount} medição(ões)</h2>
-          <ul>
-            {tree.samples.map((sample) => (
-              <li key={sample.id}>
-                <strong>{sample.name}</strong>{sample.formula !== null ? ` (${sample.formula})` : ""}
-                {sample.measurements.length > 0 && <ul>{sample.measurements.map((measurement) => (
-                  <li key={measurement.id}>{measurement.technique} · {measurement.id}</li>
-                ))}</ul>}
-              </li>
-            ))}
-            {tree.looseMeasurements.length > 0 && (
-              <li><em>Dados avulsos</em><ul>{tree.looseMeasurements.map((measurement) => (
-                <li key={measurement.id}>{measurement.technique} · {measurement.id}</li>
-              ))}</ul></li>
-            )}
-          </ul>
-        </section>
-      )}
-      {figureAdapter !== null && <FigureEditor adapter={figureAdapter} />}
+    <main className={`app-shell explorer-${explorerCollapsed ? "collapsed" : "open"}`}>
+      <header className="workspace-topbar">
+        <div className="workspace-brand"><span className="brand-mark" aria-hidden="true">P</span><strong>PlotFast</strong></div>
+        <div className="project-state"><span className={`state-indicator ${tree === null ? "idle" : "ready"}`} />
+          {tree === null ? "Nenhum projeto aberto" : `${tree.sampleCount} amostra(s) · projeto local`}</div>
+        <div className="topbar-history" aria-label="Histórico do projeto">
+          <button type="button" aria-label="Desfazer" title="Desfazer" disabled={!history?.canUndo} onClick={() => void runHistory("undo")}>↶</button>
+          <button type="button" aria-label="Refazer" title="Refazer" disabled={!history?.canRedo} onClick={() => void runHistory("redo")}>↷</button>
+        </div>
+        <label className="command-search"><span aria-hidden="true">⌕</span>
+          <input aria-label="Buscar painéis e comandos" placeholder="Buscar painéis e comandos…" onKeyDown={executeSearch} />
+          <kbd>↵</kbd>
+        </label>
+      </header>
+
+      <div className="workspace-main">
+        <nav className="workspace-rail" aria-label="Navegação principal">
+          <button type="button" className="rail-toggle" aria-label={explorerCollapsed ? "Mostrar explorador" : "Recolher explorador"}
+            title={explorerCollapsed ? "Mostrar explorador" : "Recolher explorador"}
+            onClick={() => setExplorerCollapsed((collapsed) => !collapsed)}>{explorerCollapsed ? "☷" : "◧"}</button>
+          <div className="rail-divider" />
+          <RailButton label="Início" glyph="⌂" active={activePanelId === "home"} onClick={() => activatePanel("home")} />
+          <RailButton label="Tabela" glyph="▦" active={activePanelId === "table"} onClick={() => activatePanel("table")} />
+          <RailButton label="Gráfico" glyph="⌁" active={activePanelId === "figure"} onClick={() => activatePanel("figure")} />
+          <RailButton label="Análise / Ajuste" glyph="ƒ" active={activePanelId === "analysis"} onClick={() => activatePanel("analysis")} />
+          <div className="rail-spacer" />
+          <RailButton label="Inspetor" glyph="☷" active={activePanelId === "inspector"} onClick={() => activatePanel("inspector")} />
+        </nav>
+
+        <Explorer tree={tree} onOpenFigure={() => activatePanel("figure")} />
+
+        <WorkspacePanelContext.Provider value={panelContext}>
+          <section className="dockview-region" aria-label="Área de trabalho">
+            <DockviewReact
+              className="workspace-dockview"
+              components={WORKSPACE_COMPONENTS}
+              theme={resolvedTheme === "dark" ? themeDark : themeLight}
+              onReady={onDockviewReady}
+              watermarkComponent={() => <div className="dockview-watermark">PlotFast Desktop</div>}
+            />
+          </section>
+        </WorkspacePanelContext.Provider>
+      </div>
+
+      <footer className="workspace-status" aria-label="Barra de estado">
+        <span><span className="status-dot" />{tree === null ? "Pronto" : "Projeto local aberto"}</span>
+        <span>{tree === null ? "Dados preservados no dispositivo" : `${tree.measurementCount} medição(ões)`}</span>
+        <span className="status-spacer" />
+        {error !== null && <span className="status-error" role="status">{error}</span>}
+        <span>PlotFast Desktop · F1</span>
+      </footer>
     </main>
   );
+}
+
+function RailButton({ label, glyph, active, onClick }: {
+  label: string;
+  glyph: string;
+  active: boolean;
+  onClick: () => void;
+}): React.JSX.Element {
+  return <button type="button" className={`rail-button${active ? " active" : ""}`} aria-label={label}
+    aria-current={active ? "page" : undefined} title={label} onClick={onClick}><span aria-hidden="true">{glyph}</span></button>;
 }

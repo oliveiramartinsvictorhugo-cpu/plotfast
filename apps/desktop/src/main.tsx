@@ -7,6 +7,7 @@ import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
 import "@fontsource/inter/700.css";
 import "@plotfast/ui/theme.css";
+import "dockview-react/dist/styles/dockview.css";
 import "./styles.css";
 
 createThemeController(

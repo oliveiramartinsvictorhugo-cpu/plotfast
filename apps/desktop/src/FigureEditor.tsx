@@ -1,6 +1,7 @@
 import { INITIAL_FIGURE_TOOLS, type FigureToolId } from "@plotfast/figures";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DesktopFigureAdapter } from "./figure-adapter.js";
+import type { HistoryState } from "@plotfast/core";
 import {
   readHotbarPreferences,
   writeHotbarPreferences,
@@ -18,7 +19,10 @@ function preferenceStorage(): PreferenceStorage {
   }
 }
 
-export function FigureEditor({ adapter }: { adapter: DesktopFigureAdapter }): React.JSX.Element {
+export function FigureEditor({ adapter, onHistoryChange }: {
+  adapter: DesktopFigureAdapter;
+  onHistoryChange?: (history: HistoryState) => void;
+}): React.JSX.Element {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [viewport, setViewport] = useState({ width: 820, height: 500, devicePixelRatio: 1 });
@@ -61,6 +65,7 @@ export function FigureEditor({ adapter }: { adapter: DesktopFigureAdapter }): Re
   async function refreshHistory(): Promise<void> {
     const state = await adapter.historyState();
     setHistory({ canUndo: state.canUndo, canRedo: state.canRedo });
+    onHistoryChange?.(state);
   }
 
   async function invokeTool(id: FigureToolId): Promise<void> {
