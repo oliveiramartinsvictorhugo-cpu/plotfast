@@ -1,9 +1,9 @@
 # Spike F0-5 — Fluxo de módulos e atualização (relatório)
 
-Status: **em andamento** (Tarefas 1–9 concluídas; Tarefas 10–11 pendentes).
-Última atualização: 2026-12-15.
-Protótipo: `spikes/f0-5-modulos-atualizacao/` (Tarefas 1–8 + pipeline/make-latest-json
-da Tarefa 9). Tarefas 10–11 = medição na janela real (WebView2) + macOS/Linux.
+Status: **em andamento** (Tarefas 1–10 concluídas; Tarefa 11 pendente).
+Última atualização: 2026-12-16.
+Protótipo: `spikes/f0-5-modulos-atualizacao/` (Tarefas 1–9 + autobench na janela
+real da Tarefa 10). Tarefa 11 = verificação final + ADR; macOS/Linux em CI.
 Spec: `.kiro/specs/f0-5-modulos-atualizacao/`.
 
 ## 1. Objetivo e critérios
@@ -22,7 +22,7 @@ com assinatura obrigatória (Seções 4, 6, 20 e 21 do plano).
 | 5 | Atualização do app por `latest.json`: valida inteiro, não rebaixa, assinatura obrigatória, aceite | 3 casos de versão + assinatura inválida | **OK** (T8: fallback, maior/igual/menor, arquivo inteiro, assinatura ativa→reserva + adulterado; aceite na janela = T10) |
 | 6 | `uploadUpdaterJson: false`; `latest.json` gerado sem segredos | — | **OK** (T9: `make_latest_json` gera 3 idiomas lendo url+`.sig`, sem segredos; assinatura casa) |
 | 7 | Pendências "a conferir" da Seção 20 (release-please, imutabilidade, assinatura do atualizador) | com resultado | **OK** (T9: confirmadas localmente ou "a conferir" com motivo — exige repo de teste no GitHub) |
-| 8 | Módulo carrega sem reiniciar | — | parcial — protocolo + loader `import()` prontos, serviço/resolução testados (T7); round-trip no WebView2 vivo = T10 |
+| 8 | Módulo carrega sem reiniciar | — | **OK** (T10: `import()`+`hello` na janela real, `loadedWithoutRestart: true`, log "hello do webview") |
 
 ## 2. Tarefa 1 — Escolha e registro do esquema de assinatura e das crates — CONCLUÍDA
 
@@ -448,3 +448,41 @@ autenticado, criar/rodar é do usuário, Seção 20):**
 `cargo test` **15/15**; clippy limpo; `cargo fmt --check` exit 0; `cargo deny …
 check` ok (sem crate nova). **Não** criei/usei repositório GitHub, **não** dei push,
 **não** liguei releases imutáveis. Só Windows; macOS/Linux = Tarefas 10/11.
+
+## 11. Tarefa 10 — Medição na janela real (WebView2) — CONCLUÍDA
+
+### Autobench
+`src-tauri/src/bench.rs` sobe um servidor estático **em processo** (só-`std`)
+servindo `registry.json`+`.sig`, o asset `.plotfast-module` e o `latest.json`
+(assinados com a chave de módulos de teste), define
+`PLOTFAST_REGISTRY_URL`/`PLOTFAST_DATA_DIR`/`PLOTFAST_UPDATE_ENDPOINTS` (o 1º
+endpoint é morto, para exercitar o **fallback**) e devolve o id do módulo.
+`src/bench.ts` (`maybeAutoBench`, ligado por `PLOTFAST_AUTOBENCH`) roda pela ponte
+na janela: list → install (2×) → **`import()`+`hello`** → revert → check_app_update.
+Resultado em `bench/webview2.json` (gitignored). Padrão do F0-3/F0-4.
+
+### Medido (rodei) — WebView2 Edge/Chromium 159, Windows, `pnpm tauri dev`
+| Etapa | Tempo | Resultado |
+| --- | --- | --- |
+| `list_modules` | 10,4 ms | 1 módulo, compatível |
+| `install_module` | 19,6 ms | stage `activated` |
+| **carregar por `import()` + `hello`** | **6,1 ms** | **`loadedWithoutRestart: true`**, log "hello do webview" |
+| `revert_module` | 9,4 ms | volta a v1.0.0 (sem baixar) |
+| `check_app_update` | 2034,8 ms | `updateAvailable=true` → 0.2.0 |
+
+O item em negrito é o **round-trip vivo da Tarefa 7** confirmado na janela: o
+código do módulo foi carregado do protocolo próprio e executado **sem reiniciar**.
+
+### Divergência vs. harness sem GUI (explicada)
+- list/install/revert pela ponte (10–20 ms) ficam acima dos harness headless
+  (sub-ms) porque **cada comando reabre o cliente HTTP/conexão** (cache frio) e há
+  o round-trip JS→Rust→JS. Não é custo de lógica.
+- `check_app_update` ~2,0 s = **timeout de conexão do 1º endpoint morto**
+  (`127.0.0.1:1`) antes do fallback para o 2º — prova o fallback, não lentidão do
+  parse. Fase 1 (dedução minha): manter cliente/conexão quentes e timeout curto no
+  1º endpoint.
+
+### Verificado (gate)
+Janela real gerou `bench/webview2.json` sem erro; `cargo test` **15/15**; clippy
+limpo; `cargo fmt --check` exit 0; `cargo deny … check` ok; `pnpm run build` exit 0.
+Só Windows; macOS/WKWebView e Linux/WebKitGTK = Tarefa 11/CI.

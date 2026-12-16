@@ -119,4 +119,12 @@ export const PlotFastHost = {
   applyAppUpdate(): Promise<void> {
     return invoke<void>("apply_app_update");
   },
+
+  /**
+   * Autobench (Tarefa 10): prepara o servidor estático em processo e as variáveis
+   * de ambiente; devolve `[registryUrl, updateEndpoint, moduleId]`.
+   */
+  benchPrepare(): Promise<[string, string, string]> {
+    return invoke<[string, string, string]>("bench_prepare");
+  },
 };

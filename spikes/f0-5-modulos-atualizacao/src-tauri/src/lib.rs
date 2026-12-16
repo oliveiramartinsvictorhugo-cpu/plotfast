@@ -12,6 +12,7 @@ use std::io::Read;
 use std::sync::Mutex;
 
 pub mod app_update;
+pub mod bench;
 pub mod install;
 pub mod keys;
 pub mod protocol;
@@ -249,6 +250,42 @@ fn apply_app_update() -> Result<(), String> {
     Err("apply_app_update: no spike a instalação é delegada ao tauri-plugin-updater (com aceite); ver update_bench para a verificação de assinatura".into())
 }
 
+// --- Autobench da janela real (WebView2) — Tarefa 10 ---
+
+/// O frontend pergunta se deve rodar o autobench ao abrir (ligado por
+/// `PLOTFAST_AUTOBENCH`), como no F0-3/F0-4.
+#[tauri::command]
+fn bench_requested() -> bool {
+    std::env::var("PLOTFAST_AUTOBENCH").is_ok()
+}
+
+/// Prepara o servidor estático em processo (registry + asset + latest.json),
+/// define as variáveis de ambiente e devolve `(registryUrl, updateEndpoint, id)`.
+#[tauri::command]
+fn bench_prepare() -> Result<(String, String, String), String> {
+    bench::prepare()
+}
+
+/// Grava o JSON do benchmark em `bench/<name>.json` na raiz do spike (nome
+/// sanitizado). Mesmo padrão do F0-3/F0-4.
+#[tauri::command]
+fn save_bench(name: String, json: String) -> Result<String, String> {
+    let safe: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if safe.is_empty() {
+        return Err("nome de arquivo inválido".into());
+    }
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let spike_root = manifest.parent().unwrap_or(manifest);
+    let dir = spike_root.join("bench");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("criar bench/: {e}"))?;
+    let path = dir.join(format!("{safe}.json"));
+    std::fs::write(&path, json).map_err(|e| format!("gravar {path:?}: {e}"))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -300,7 +337,10 @@ pub fn run() {
             revert_module,
             module_url,
             check_app_update,
-            apply_app_update
+            apply_app_update,
+            bench_requested,
+            bench_prepare,
+            save_bench
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a aplicação Tauri");

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { PlotFastHost, type ModuleEntry, type AppUpdateInfo } from "./moduleHost";
 import { loadModule } from "./moduleLoader";
+import { maybeAutoBench } from "./bench";
 
 // UI mínima do Spike F0-5: exercita a ponte PlotFastHost. list/install/revert e
 // o carregamento do módulo pelo protocolo próprio (Tarefas 5–7) são reais; a
@@ -15,11 +16,12 @@ function App() {
   const [status, setStatus] = useState<Status>({ kind: "idle", text: "" });
   const [moduleLog, setModuleLog] = useState<string>("");
 
-  // Testa a ponte ao abrir, como no F0-3/F0-4.
+  // Testa a ponte ao abrir e, se ligado, roda o autobench (Tarefa 10).
   useEffect(() => {
     PlotFastHost.ping()
       .then(setPong)
       .catch((e) => setPong(`erro: ${String(e)}`));
+    maybeAutoBench((msg) => setStatus({ kind: "idle", text: msg })).catch(() => {});
   }, []);
 
   async function run<T>(label: string, fn: () => Promise<T>, onOk: (v: T) => void) {
