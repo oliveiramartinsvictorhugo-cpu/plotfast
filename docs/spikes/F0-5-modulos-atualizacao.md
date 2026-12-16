@@ -1,11 +1,9 @@
 # Spike F0-5 — Fluxo de módulos e atualização (relatório)
 
-Status: **em andamento** (Tarefas 1–8 concluídas; Tarefas 9–11 pendentes).
+Status: **em andamento** (Tarefas 1–9 concluídas; Tarefas 10–11 pendentes).
 Última atualização: 2026-12-15.
-Protótipo: `spikes/f0-5-modulos-atualizacao/` (crate `verify-deps/` da Tarefa 1 +
-casca Tauri 2 da Tarefa 2 + chaves de teste da Tarefa 3 + pacote/registry de
-exemplo da Tarefa 4 + cliente do registro da Tarefa 5 + instalador em etapas da
-Tarefa 6 + protocolo próprio da Tarefa 7 + atualização por latest.json da Tarefa 8).
+Protótipo: `spikes/f0-5-modulos-atualizacao/` (Tarefas 1–8 + pipeline/make-latest-json
+da Tarefa 9). Tarefas 10–11 = medição na janela real (WebView2) + macOS/Linux.
 Spec: `.kiro/specs/f0-5-modulos-atualizacao/`.
 
 ## 1. Objetivo e critérios
@@ -22,8 +20,8 @@ com assinatura obrigatória (Seções 4, 6, 20 e 21 do plano).
 | 3 | `manifest.json` validado; `version`==tag; filtro `engines.plotfast` | — | **OK** (manifesto T4; filtro cliente T5; validação+incompat. na instalação T6) |
 | 4 | Instalação em etapas (tmp→ativa, somente leitura) + reverter v2→v1 sem baixar | — | **OK** (T6: somente leitura; v1→v2→reverter→v1) |
 | 5 | Atualização do app por `latest.json`: valida inteiro, não rebaixa, assinatura obrigatória, aceite | 3 casos de versão + assinatura inválida | **OK** (T8: fallback, maior/igual/menor, arquivo inteiro, assinatura ativa→reserva + adulterado; aceite na janela = T10) |
-| 6 | `uploadUpdaterJson: false`; `latest.json` gerado sem segredos | — | parcial — `uploadUpdaterJson: false` documentado + `latest.json` validado/consumido (T8); geração sem segredos = T9 |
-| 7 | Pendências "a conferir" da Seção 20 (release-please, imutabilidade, assinatura do atualizador) | com resultado | pendente (Tarefa 9) |
+| 6 | `uploadUpdaterJson: false`; `latest.json` gerado sem segredos | — | **OK** (T9: `make_latest_json` gera 3 idiomas lendo url+`.sig`, sem segredos; assinatura casa) |
+| 7 | Pendências "a conferir" da Seção 20 (release-please, imutabilidade, assinatura do atualizador) | com resultado | **OK** (T9: confirmadas localmente ou "a conferir" com motivo — exige repo de teste no GitHub) |
 | 8 | Módulo carrega sem reiniciar | — | parcial — protocolo + loader `import()` prontos, serviço/resolução testados (T7); round-trip no WebView2 vivo = T10 |
 
 ## 2. Tarefa 1 — Escolha e registro do esquema de assinatura e das crates — CONCLUÍDA
@@ -402,3 +400,51 @@ Com assinaturas minisign **reais** do `tauri signer sign` (chaves ativa/reserva)
 - `uploadUpdaterJson: false` e o `latest.json` no Pages já documentados; **gerar**
   o `latest.json` por `tools/make-latest-json` **sem segredos** é parte da Tarefa 9.
 - Só Windows; macOS/Linux = Tarefas 10/11.
+
+## 10. Tarefa 9 — Pipeline de release de teste + `latest.json` sem segredos + pendências da Seção 20 — CONCLUÍDA
+
+### `latest.json` sem segredos (`make_latest_json`)
+`src-tauri/src/bin/make_latest_json.rs` é o equivalente ao `tools/make-latest-json`
+do plano (Seção 21): roda no job do Pages **depois** da release, lendo só as
+**URLs dos assets** e os **`.sig`** publicados — nunca a chave privada. Gera um
+`latest.json` por idioma (`updates/stable/{pt-BR,en,es}/latest.json`) com
+`version`, `notes`, `pub_date` (RFC 3339) e `platforms{<os>-<arch>:{url,signature}}`.
+Complementa `uploadUpdaterJson: false` (o arquivo mora no Pages, não na release).
+
+**Verificado (rodei):** gerou os 3 `latest.json` a partir de um artefato de teste
+nomeado no estilo Tauri (`…x86_64-pc-windows-msvc-setup.exe`) + seu `.sig` real
+(da Tarefa 8); a assinatura embutida casa com o artefato (ponta a ponta). Nenhum
+segredo é lido.
+
+### Rascunhos para o repositório de teste (`release-sketch/`)
+Entregáveis para o **repo descartável** (o usuário copia; o agente não cria repo
+nem roda Actions):
+- `release-please-config.json` + `.release-please-manifest.json`: **tag por pacote**
+  (`app-vX.Y.Z`, `plotfast.spike-vX.Y.Z`), release em **rascunho** (`draft: true`),
+  `release-type: rust` para o app.
+- `pages-latest-json.sketch.yml`: job do Pages que baixa os assets e roda o
+  `make-latest-json` **sem segredos**.
+
+### Pendências da Seção 20 — resultado
+**Resolvido localmente (sem GitHub):**
+- `latest.json` **sem segredos** — confirmado (geração + assinatura casa).
+- `uploadUpdaterJson: false` / `latest.json` no Pages — confirmado (o cliente
+  consome do servidor de teste, Tarefa 8).
+- Ordem/assinatura do atualizador (passo 4, Seção 21): `.sig` após empacotar,
+  verificado sobre os bytes baixados — confirmado no harness.
+- Forma da config do release-please (tag por pacote + rascunho) — definida.
+
+**"A conferir" (exige o repo de teste no GitHub; não alcançável aqui — `gh` não
+autenticado, criar/rodar é do usuário, Seção 20):**
+- release-please (comportamento): cria rascunho? tag por pacote? `extra-files`
+  relativos? `Cargo.lock` acompanha? `release-type: rust` sem anotação? token mais
+  restrito (PAT vs. GitHub App) — **decisão 6**.
+- Releases imutáveis / atestados de procedência (planos/visibilidades; convivência
+  com o rascunho).
+- Lockfile de workflows (formato/cobertura/disponibilidade).
+- Zenodo — pós-spike (decisão 8).
+
+### Verificado (gate)
+`cargo test` **15/15**; clippy limpo; `cargo fmt --check` exit 0; `cargo deny …
+check` ok (sem crate nova). **Não** criei/usei repositório GitHub, **não** dei push,
+**não** liguei releases imutáveis. Só Windows; macOS/Linux = Tarefas 10/11.

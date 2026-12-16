@@ -1,0 +1,21 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "comment": "Spike F0-5 — RASCUNHO para o REPOSITÓRIO DESCARTÁVEL de teste (Seção 20, passo 8). Não é config de produção. Objetivo: exercitar tag por pacote/módulo, release em rascunho e o fluxo app-vX.Y.Z / <id>-vX.Y.Z (decisão 6). Copiar para o repo de teste; não entra no repo principal.",
+  "release-type": "simple",
+  "separate-pull-requests": false,
+  "draft": true,
+  "packages": {
+    "apps/desktop": {
+      "release-type": "rust",
+      "component": "app",
+      "tag-separator": "-v",
+      "comment": "Tag esperada: app-vX.Y.Z. release-type rust atualiza Cargo.toml; o Cargo.lock acompanha (a CONFERIR no repo de teste)."
+    },
+    "modules/plotfast.spike": {
+      "release-type": "simple",
+      "component": "plotfast.spike",
+      "tag-separator": "-v",
+      "comment": "Tag esperada: plotfast.spike-vX.Y.Z. Um pacote por módulo; a CI confere version==tag (regra do Obsidian)."
+    }
+  }
+}
