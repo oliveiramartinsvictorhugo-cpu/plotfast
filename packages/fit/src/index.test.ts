@@ -5,6 +5,8 @@ import {
   FIT_MODELS,
   FitError,
   getFitModel,
+  prepareFitRequest,
+  type FitRequest,
 } from "./index.js";
 
 describe("@plotfast/fit public contract metadata", () => {
@@ -62,4 +64,249 @@ describe("@plotfast/fit public contract metadata", () => {
       parameterTol: 1e-12,
     });
   });
+
+  it("compacts explicitly included points into owned native arrays", () => {
+    const x = new Float64Array([0, 1, Number.NaN, 3]);
+    const y = new Float64Array([1, 2, Number.NaN, 4]);
+    const include = new Uint8Array([1, 1, 0, 1]);
+    const prepared = prepareFitRequest(makeRequest({ x, y, include }));
+
+    expect(prepared.nativeModelId).toBe(1);
+    expect(prepared.x).toEqual(new Float64Array([0, 1, 3]));
+    expect(prepared.y).toEqual(new Float64Array([1, 2, 4]));
+    expect(prepared.weights).toEqual(new Float64Array([1, 1, 1]));
+    expect(prepared.x).not.toBe(x);
+    expect(x[2]).toBeNaN();
+    expect(include).toEqual(new Uint8Array([1, 1, 0, 1]));
+  });
+
+  it("maps sigma weighting to inverse sigma and marks it absolute", () => {
+    const prepared = prepareFitRequest(
+      makeRequest({
+        weights: "sigma",
+        x: new Float64Array([0, 1, 2]),
+        y: new Float64Array([1, 2, 3]),
+        sigma: new Float64Array([2, 4, 8]),
+      }),
+    );
+    expect(prepared.weights[0]).toBe(0.5);
+    expect(prepared.weights[1]).toBe(0.25);
+    expect(prepared.weights[2]).toBe(0.125);
+    expect(prepared.absoluteSigma).toBe(true);
+  });
+
+  it("uses unit weights for none/common-scale and distinguishes scale policy", () => {
+    const request = makeRequest({ weights: "common-scale" });
+    const prepared = prepareFitRequest(request);
+    expect(prepared.weights).toEqual(new Float64Array([1, 1, 1]));
+    expect(prepared.absoluteSigma).toBe(false);
+    expect(prepared.weightMode).toBe("common-scale");
+  });
+
+  it("rejects mismatched arrays and malformed inclusion masks with typed details", () => {
+    expectFitError(
+      () => prepareFitRequest(makeRequest({ y: new Float64Array([1]) })),
+      "invalid-data",
+      "blocks[0]",
+    );
+    expectFitError(
+      () => prepareFitRequest(makeRequest({ include: new Uint8Array([1, 2, 1]) })),
+      "invalid-data",
+      "blocks[0].include",
+    );
+    expectFitError(
+      () => prepareFitRequest(makeRequest({ include: new Uint8Array([0, 0, 0]) })),
+      "insufficient-data",
+    );
+  });
+
+  it("checks only included coordinates and rejects included non-finite values", () => {
+    expect(() =>
+      prepareFitRequest(
+        makeRequest({
+          x: new Float64Array([0, Number.NaN, 2]),
+          y: new Float64Array([1, Number.NaN, 3]),
+          include: new Uint8Array([1, 0, 1]),
+        }),
+      ),
+    ).not.toThrow();
+    expectFitError(
+      () =>
+        prepareFitRequest(
+          makeRequest({
+            x: new Float64Array([0, Number.NaN, 2]),
+            include: new Uint8Array([1, 1, 1]),
+          }),
+        ),
+      "invalid-data",
+      "blocks[0]",
+    );
+  });
+
+  it("requires complete positive sigma only for sigma weighting", () => {
+    expectFitError(
+      () => prepareFitRequest(makeRequest({ weights: "sigma" })),
+      "invalid-data",
+      "blocks[0].sigma",
+    );
+    expectFitError(
+      () =>
+        prepareFitRequest(
+          makeRequest({
+            weights: "sigma",
+            sigma: new Float64Array([1, 0, 1]),
+          }),
+        ),
+      "invalid-data",
+      "blocks[0].sigma",
+    );
+    expectFitError(
+      () => prepareFitRequest(makeRequest({ sigma: new Float64Array([1, 1, 1]) })),
+      "invalid-request",
+      "blocks[0].sigma",
+    );
+  });
+
+  it("validates model version, one-block scope, parameter order and bounds", () => {
+    expectFitError(
+      () => prepareFitRequest(makeRequest({ model: { id: "gaussian", version: "1.0.0" } })),
+      "invalid-parameters",
+      "params",
+    );
+    expectFitError(
+      () => prepareFitRequest(makeRequest({ model: { id: "linear", version: "2.0.0" } })),
+      "unsupported-version",
+      "model.version",
+    );
+    expectFitError(
+      () => prepareFitRequest(makeRequest({ blocks: [] as unknown as FitRequest["blocks"] })),
+      "invalid-request",
+      "blocks",
+    );
+    expectFitError(
+      () =>
+        prepareFitRequest(
+          makeRequest({ params: [{ name: "slope", value: 1 }, { name: "intercept", value: 0 }] }),
+        ),
+      "invalid-parameters",
+      "params",
+    );
+    expectFitError(
+      () =>
+        prepareFitRequest(
+          makeRequest({ params: [{ name: "intercept", value: 0, lower: 2 }, { name: "slope", value: 1 }] }),
+        ),
+      "invalid-parameters",
+      "params.value",
+    );
+  });
+
+  it("requires positive gaussian/exponential scales and enough included points", () => {
+    const gaussian = makeRequest({
+      model: { id: "gaussian", version: "1.0.0" },
+      params: [
+        { name: "baseline", value: 0 },
+        { name: "amplitude", value: 1 },
+        { name: "center", value: 0 },
+        { name: "sigma", value: 0 },
+      ],
+    });
+    expectFitError(() => prepareFitRequest(gaussian), "invalid-parameters", "params.value");
+    expectFitError(
+      () =>
+        prepareFitRequest(
+          makeRequest({
+            model: { id: "gaussian", version: "1.0.0" },
+            params: [
+              { name: "baseline", value: 0 },
+              { name: "amplitude", value: 1 },
+              { name: "center", value: 0 },
+              { name: "sigma", value: 1, lower: 0 },
+            ],
+          }),
+        ),
+      "invalid-parameters",
+      "params",
+    );
+    expectFitError(
+      () => prepareFitRequest(makeRequest({ include: new Uint8Array([1, 0, 0]) })),
+      "insufficient-data",
+      "blocks[0].include",
+    );
+  });
+
+  it("rejects invalid solver options and engine/weight selectors", () => {
+    expectFitError(
+      () =>
+        prepareFitRequest(
+          makeRequest({ options: { ...FIT_DEFAULT_OPTIONS, maxIterations: 0 } }),
+        ),
+      "invalid-request",
+      "options.maxIterations",
+    );
+    expectFitError(
+      () =>
+        prepareFitRequest(
+          makeRequest({ options: { ...FIT_DEFAULT_OPTIONS, gradientTol: Number.NaN } }),
+        ),
+      "invalid-request",
+      "options.gradientTol",
+    );
+    expectFitError(
+      () => prepareFitRequest(makeRequest({ engine: "silent" as FitRequest["engine"] })),
+      "invalid-request",
+      "engine",
+    );
+  });
 });
+
+type RequestOverrides = Partial<Omit<FitRequest, "model" | "blocks" | "params">> & {
+  model?: FitRequest["model"];
+  blocks?: FitRequest["blocks"];
+  params?: FitRequest["params"];
+  x?: Float64Array;
+  y?: Float64Array;
+  include?: Uint8Array;
+  sigma?: Float64Array;
+};
+
+function makeRequest(overrides: RequestOverrides = {}): FitRequest {
+  const {
+    model = { id: "linear", version: "1.0.0" },
+    blocks,
+    params = [
+      { name: "intercept", value: 0 },
+      { name: "slope", value: 1 },
+    ],
+    x = new Float64Array([0, 1, 2]),
+    y = new Float64Array([1, 2, 3]),
+    include = new Uint8Array([1, 1, 1]),
+    sigma,
+    options = FIT_DEFAULT_OPTIONS,
+    ...rest
+  } = overrides;
+  return {
+    model,
+    blocks: blocks ?? [{ dataset: "sample-1", x, y, include, ...(sigma ? { sigma } : {}) }],
+    params,
+    options,
+    weights: "none",
+    engine: "native",
+    ...rest,
+  };
+}
+
+function expectFitError(
+  run: () => unknown,
+  code: FitError["code"],
+  field?: string,
+): void {
+  try {
+    run();
+    expect.fail("Expected FitError");
+  } catch (error) {
+    expect(error).toBeInstanceOf(FitError);
+    expect((error as FitError).code).toBe(code);
+    if (field !== undefined) expect((error as FitError).detail?.field).toBe(field);
+  }
+}

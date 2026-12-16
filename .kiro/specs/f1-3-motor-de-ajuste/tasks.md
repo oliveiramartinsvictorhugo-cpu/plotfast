@@ -15,14 +15,14 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
   host-agnóstico.
 - [x] Resolver nomes finais e defaults em acordo com o cabeçalho C e requisitos.
 
-## [ ] 2. Validação e adaptação ao ABI (R1, R3)
+## [x] 2. Validação e adaptação ao ABI (R1, R3)
 
-- [ ] Validar blocos, comprimentos, máscaras, finitude, sigma, limites,
+- [x] Validar blocos, comprimentos, máscaras, finitude, sigma, limites,
   parâmetros e opções antes da chamada nativa.
-- [ ] Definir mapeamento TS↔C e erros tipados sem serializar arrays científicos
+- [x] Definir mapeamento TS↔C e erros tipados sem serializar arrays científicos
   em JSON ou registrar dados no log.
-- [ ] Cobrir campos inválidos e garantir que entradas/buffers não são mutados.
-- [ ] Especificar comportamento de `none`, `sigma` e `common-scale` e excluir
+- [x] Cobrir campos inválidos e garantir que entradas/buffers não são mutados.
+- [x] Especificar comportamento de `none`, `sigma` e `common-scale` e excluir
   somente pontos com máscara explícita.
 
 ## [ ] 3. Fechar ABI de `pf_fit` (R2)

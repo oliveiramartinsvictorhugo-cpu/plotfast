@@ -10,6 +10,8 @@ export interface FitModelParameterDescriptor {
 
 export interface FitModelDescriptor {
   readonly id: FitModelId;
+  /** Stable native `pf_fit_input.model` value; never reuse for another model. */
+  readonly nativeId: 1 | 2 | 3;
   readonly version: "1.0.0";
   readonly equation: string;
   readonly parameters: readonly FitModelParameterDescriptor[];
@@ -22,6 +24,7 @@ export interface FitModelDescriptor {
 export const FIT_MODELS = {
   linear: {
     id: "linear",
+    nativeId: 1,
     version: "1.0.0",
     equation: "y = intercept + slope*x",
     parameters: [
@@ -31,6 +34,7 @@ export const FIT_MODELS = {
   },
   gaussian: {
     id: "gaussian",
+    nativeId: 2,
     version: "1.0.0",
     equation: "y = baseline + amplitude*exp(-0.5*((x-center)/sigma)^2)",
     parameters: [
@@ -42,6 +46,7 @@ export const FIT_MODELS = {
   },
   exponential: {
     id: "exponential",
+    nativeId: 3,
     version: "1.0.0",
     equation: "y = offset + amplitude*exp(-x/tau)",
     parameters: [

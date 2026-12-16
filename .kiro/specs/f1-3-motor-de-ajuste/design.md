@@ -93,6 +93,16 @@ ser opcional até a camada de empacotamento do artefato existir.
 - Validar antes de alocar buffers de saída ou atravessar FFI. Erros discriminados
   por campo/índice sem incluir dados científicos na mensagem de log.
 
+`prepareFitRequest` implementa essa fronteira como estrutura de arrays tipados
+em memória. Ela compacta x/y pelos índices incluídos e cria buffers próprios;
+`nativeModelId` mapeia linear/gaussian/exponential para 1/2/3, respectivamente.
+`weights` vira multiplicador residual `1/sigma` na política sigma e vetor de
+uns nos outros modos. A estrutura preserva nomes, flags fixos, limites,
+parâmetros iniciais, política de escala e opções para o adaptador. Os campos
+exatos de `pf_fit_input` (`fixed[18]`, `codes`, `yy`/`ww` e buffers de início)
+serão fechados na Tarefa 3 antes da ligação FFI; nenhum JSON contém arrays
+científicos.
+
 ### Descriptor dos modelos
 
 Cada modelo tem descriptor TS versionado com equação, ordem de parâmetros,
