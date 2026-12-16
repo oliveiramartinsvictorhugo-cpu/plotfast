@@ -9,8 +9,10 @@
 //! entram na Tarefa 8.
 
 use serde::Serialize;
+use std::sync::Mutex;
 
 pub mod keys;
+pub mod registry;
 
 /// Teste de ponte (como no F0-3/F0-4): confirma que o webview alcança o núcleo.
 #[tauri::command]
@@ -19,7 +21,7 @@ fn ping() -> String {
 }
 
 /// Entrada de módulo do `registry.json` (assinado). Espelha `ModuleEntry` no TS.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModuleEntry {
     pub id: String,
@@ -58,13 +60,43 @@ pub struct AppUpdateInfo {
     pub size_bytes: Option<u64>,
 }
 
-// --- Comandos do fluxo (stubs da Tarefa 2; lógica real nas Tarefas 5–8) ---
+// --- Estado do cliente do registro (Tarefa 5): cache de ETag + última lista ---
 
-/// Tarefa 5: baixar `registry.json` (ETag), validar a assinatura com a chave
-/// pública de módulos, listar e marcar compatibilidade (`engines.plotfast`).
+/// Guarda o ETag da última resposta e a lista correspondente, para o caminho
+/// 304 (não baixa nem relista; reusa). Gerenciado pelo Tauri.
+#[derive(Default)]
+pub struct RegistryCache {
+    pub etag: Mutex<Option<String>>,
+    pub last: Mutex<Vec<ModuleEntry>>,
+}
+
+/// Endereço do registro de teste: variável de ambiente (o servidor estático de
+/// teste a define). Sem API do GitHub — só um GET de JSON estático.
+fn registry_base_url() -> String {
+    std::env::var("PLOTFAST_REGISTRY_URL")
+        .unwrap_or_else(|_| "https://plotfast-test.github.io".to_string())
+}
+
+// --- Comandos do fluxo (Tarefa 5 real; 6–8 ainda stubs) ---
+
+/// Tarefa 5: baixa `registry.json` (com **ETag**), **valida a assinatura** com a
+/// pública de módulos **antes** de confiar em qualquer campo, lista e marca a
+/// compatibilidade (`engines.plotfast`). Em 304, reusa a última lista do cache.
+/// Assinatura inválida ou índice adulterado ⇒ **não lista** e devolve erro claro.
 #[tauri::command]
-fn list_modules() -> Result<Vec<ModuleEntry>, String> {
-    Err("unimplemented: list_modules chega na Tarefa 5".into())
+fn list_modules(cache: tauri::State<'_, RegistryCache>) -> Result<Vec<ModuleEntry>, String> {
+    let base = registry_base_url();
+    let etag = cache.etag.lock().unwrap().clone();
+    match registry::list(&base, etag.as_deref(), registry::APP_VERSION) {
+        Ok(Some((entries, new_etag))) => {
+            *cache.etag.lock().unwrap() = new_etag;
+            *cache.last.lock().unwrap() = entries.clone();
+            Ok(entries)
+        }
+        // 304: índice não mudou — reusa a lista do cache sem relistar.
+        Ok(None) => Ok(cache.last.lock().unwrap().clone()),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 /// Tarefa 6: instalação em etapas (baixa → SHA-256 → assinatura → desempacota →
@@ -106,6 +138,7 @@ fn apply_app_update() -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(RegistryCache::default())
         .setup(|app| {
             // O atualizador só existe no desktop (doc do plugin). A verificação
             // de assinatura (pubkey em tauri.conf.json) é obrigatória e não se

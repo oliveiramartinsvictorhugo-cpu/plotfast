@@ -1,10 +1,10 @@
 # Spike F0-5 — Fluxo de módulos e atualização (relatório)
 
-Status: **em andamento** (Tarefas 1–4 concluídas; Tarefas 5–11 pendentes).
+Status: **em andamento** (Tarefas 1–5 concluídas; Tarefas 6–11 pendentes).
 Última atualização: 2026-12-15.
 Protótipo: `spikes/f0-5-modulos-atualizacao/` (crate `verify-deps/` da Tarefa 1 +
 casca Tauri 2 da Tarefa 2 + chaves de teste da Tarefa 3 + pacote/registry de
-exemplo da Tarefa 4).
+exemplo da Tarefa 4 + cliente do registro da Tarefa 5).
 Spec: `.kiro/specs/f0-5-modulos-atualizacao/`.
 
 ## 1. Objetivo e critérios
@@ -16,9 +16,9 @@ com assinatura obrigatória (Seções 4, 6, 20 e 21 do plano).
 
 | # | Critério do gate | Alvo | Estado |
 | --- | --- | --- | --- |
-| 1 | `registry.json`/`latest.json` assinados e estáticos; cliente sem API do GitHub; ETag | repo/servidor de teste | parcial — `registry.json`+`.sig` OK (T4); `latest.json`/cliente/ETag = T5/T8 |
+| 1 | `registry.json`/`latest.json` assinados e estáticos; cliente sem API do GitHub; ETag | repo/servidor de teste | parcial — `registry.json`+`.sig` (T4); cliente GET+ETag/304+assinatura (T5); `latest.json` do app = T8 |
 | 2 | Download confere SHA-256 **e** assinatura; falha → quarentena com msg clara | caso bom + 2 falhas | pendente (Tarefa 6) |
-| 3 | `manifest.json` validado; `version`==tag; filtro `engines.plotfast` | — | parcial — manifesto com `version`==tag + `engines` (T4); validação/filtro = T5/T6 |
+| 3 | `manifest.json` validado; `version`==tag; filtro `engines.plotfast` | — | parcial — manifesto `version`==tag+`engines` (T4); filtro de compat. no cliente (T5); validação na instalação = T6 |
 | 4 | Instalação em etapas (tmp→ativa, somente leitura) + reverter v2→v1 sem baixar | — | pendente (Tarefa 6) |
 | 5 | Atualização do app por `latest.json`: valida inteiro, não rebaixa, assinatura obrigatória, aceite | 3 casos de versão + assinatura inválida | pendente (Tarefa 8) |
 | 6 | `uploadUpdaterJson: false`; `latest.json` gerado sem segredos | — | pendente (Tarefa 8) |
@@ -237,3 +237,47 @@ Windows, `cargo 1.100.1`, `cargo-deny 0.22.3`:
 - `cargo test` 5/5; clippy limpo; `cargo fmt --check` exit 0; `cargo deny … check`
   ok (sem crate nova). `assets/` gitignored.
 - Só Windows; macOS/Linux = Tarefas 10/11.
+
+## 6. Tarefa 5 — Cliente do registro (`list_modules`: GET + ETag + assinatura + filtro) — CONCLUÍDA
+
+### Implementação
+`src-tauri/src/registry.rs`, na **ordem de confiança** da Seção 6/§3:
+- **`fetch`**: `ureq` GET de `registry.json` (com `If-None-Match` quando há ETag)
+  e de `registry.json.sig`; **304 → `NotModified`**; `http_status_as_error(false)`
+  para inspecionar o status em vez de erro opaco. **Sem API do GitHub** — só GET
+  de JSON estático + URLs de asset.
+- **`verify_signature`**: Ed25519 da assinatura destacada contra `MODULE_PUBKEYS`
+  (ativa → reserva). **Antes** de qualquer parse.
+- **`parse_and_filter`**: só roda **depois** de a assinatura conferir; monta os
+  `ModuleEntry` e marca `compatible` por `range_matches(engines.plotfast, app)`.
+- **`list`**: orquestra assinatura → parse; `None` = 304 (reusa a última lista).
+- **Comparador SemVer mínimo próprio** (`>=`,`<=`,`>`,`<`,`=`) para `engines.plotfast`
+  — evita adicionar crate de semver agora (a Fase 1 pode trocar, passando por
+  cargo-deny).
+- `lib.rs`: `list_modules` usa o estado `RegistryCache` (ETag + última lista).
+  304 reusa a lista; erro ⇒ **não lista** e devolve mensagem clara.
+
+### Servidor estático de teste
+`src-tauri/src/bin/registry_bench.rs` sobe um servidor **só com `std`**
+(`TcpListener`) sobre a pasta `assets/` (gerada na Tarefa 4), com suporte a
+`If-None-Match`/304. Tudo em `127.0.0.1`, sem rede externa (reprodutível em CI).
+
+### Verificado (rodei) — harness `registry_bench`
+Sobre os assets assinados reais (Tarefa 4):
+1. **Caso bom**: assinatura OK, 1 módulo listado, **GET→lista 13,7 ms**, módulo
+   marcado compatível (`engines >=0.1.0 <0.2.0` vs. app `0.1.0`).
+2. **ETag**: 2ª chamada com o ETag → **304** (reusa a lista, não relista).
+3. **Assinatura inválida**: `registry.json` adulterado (1 byte) → `BadSignature`,
+   **nada listado**.
+4. **Filtro**: compatibilidade marcada por `engines.plotfast`.
+- Testes unitários de `registry.rs` (3/3): faixas (0.1.0/0.1.9 compatível;
+  0.2.0/0.0.9 incompatível → sugere atualizar o app), `parse_and_filter`,
+  rejeição de assinatura vazia/inválida.
+- `cargo test` 5/5; clippy limpo (resolvi "very complex type" com
+  `type ListedWithEtag`); `cargo fmt --check` exit 0; `cargo deny … check` ok
+  (sem crate nova). Só Windows; macOS/Linux = Tarefas 10/11.
+
+### Pendência conhecida
+- O `base_url` do registro vem de `PLOTFAST_REGISTRY_URL` (o servidor de teste a
+  define); o default aponta para um Pages de teste. A medição pela ponte na
+  janela real é a Tarefa 10.
