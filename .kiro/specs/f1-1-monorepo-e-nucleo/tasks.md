@@ -29,13 +29,32 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
     ainda — Tarefa 2 adiciona). `git status`: só arquivos novos.
   - _Requisitos:_ R1.1, R1.2, R1.4, R1.6.
 
-- [ ] **2. Esqueletos dos cinco pacotes**
-  - `packages/core` (TS): ponto de entrada, tipos do modelo `.plotfast`, lugar da
-    interface `PlotFastHost` (tarefa 3). `packages/ui`, `packages/figures`,
-    `packages/fit`, `packages/sdk`: `package.json` + `index.ts` mínimos,
-    typáveis, com `references` do TS ligadas onde fizer sentido.
-  - Registrar qualquer devDep nova em `THIRD_PARTY.md`.
-  - _Verificação:_ `pnpm run typecheck` e `pnpm test` passam (testes triviais ok).
+- [x] **2. Esqueletos dos cinco pacotes** — CONCLUÍDA
+  - Criados `@plotfast/core`, `@plotfast/ui`, `@plotfast/figures`,
+    `@plotfast/fit`, `@plotfast/sdk`, cada um com `package.json` (scripts
+    `typecheck`/`test`), `tsconfig.json` (estende `tsconfig.base.json`),
+    `vitest.config.ts` (escopa testes a `src/`), `src/index.ts` e um teste
+    trivial. `core` fica como esqueleto (constantes do formato `.plotfast`); a
+    interface `PlotFastHost` e os tipos do modelo entram na Tarefa 3.
+  - **Link cruzado do workspace:** `@plotfast/sdk` depende de `@plotfast/core`
+    (`workspace:*`) e reexporta uma constante dele — demonstra a resolução de
+    pacote do workspace. Os demais ficam autocontidos por ora (nada mais importa
+    cross-package neste estágio; referências entram quando houver import real).
+  - Registradas as devDeps novas em `THIRD_PARTY.md` (seção JS/TS):
+    `typescript` Apache-2.0, `vitest` MIT, `@types/node` MIT.
+  - **Ajustes de execução (verificados):**
+    - `tsc --build` com `composite`/`outDir` **emitia `dist/` com os testes
+      compilados**, e o Vitest os pegava, rodando cada teste **duas vezes**.
+      Corrigido: `typecheck` usa `tsc --noEmit`; `tsconfig.base.json` perdeu
+      `composite`/`declaration`/`outDir` (os consumidores leem o `src` TS via
+      resolução `bundler`, sem emissão) e ganhou `noEmit: true`.
+    - `vitest.config.ts` por pacote restringe `include` a `src/**/*.test.ts`
+      (robustez contra qualquer `dist/` futuro).
+  - _Verificado (rodei):_ `pnpm run typecheck` — 5/5 "Done", 0 erros;
+    `pnpm test` — 5 pacotes, **1 arquivo de teste cada** (core 3, sdk 2, demais
+    1 teste), 0 falhas, **nenhum `dist/` gerado**; `pnpm run lint` exit 0 (nenhum
+    pacote tem lint ainda); `pnpm install --frozen-lockfile` ok; suíte Rust
+    (`fmt`/`clippy`/`test --workspace`) continua limpa.
   - _Requisitos:_ R1.3, R1.5.
 
 - [ ] **3. Interface `PlotFastHost` + `BrowserHost` + teste de contrato**

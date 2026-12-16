@@ -3,7 +3,29 @@
 > Toda crate Rust ou dependência C++ nova passa por checagem de licença
 > (`cargo deny check` no lado Rust) **antes** de entrar, e é registrada aqui
 > (steering `rust-native.md`; Seção 19 do plano). As licenças permitidas estão
-> em `deny.toml`; mudar aquela lista exige ADR (Seção 20).
+> em `deny.toml`; mudar aquela lista exige ADR (Seção 20). Dependências
+> JavaScript/TypeScript seguem a mesma regra de registro e ficam na seção
+> própria abaixo (a verificação automatizada do grafo npm é definida na Fase 1 /
+> Q0; Seções 11 e 19).
+
+## JavaScript / TypeScript (monorepo)
+
+### F1-1 — espinha dorsal do monorepo (ferramentas de desenvolvimento)
+
+Dependências **de desenvolvimento** (não entram no instalador) adicionadas na
+Tarefa 2 do F1-1 (`.kiro/specs/f1-1-monorepo-e-nucleo/`) para `typecheck` e
+testes dos pacotes. Todas permissivas e sem alertas.
+
+| Pacote (npm) | Versão | Licença SPDX | Escopo | Uso |
+| --- | --- | --- | --- | --- |
+| `typescript` | ~5.9 | Apache-2.0 | devDependency (raiz) | `tsc --noEmit` (typecheck dos pacotes) |
+| `vitest` | ^5.1 | MIT | devDependency (raiz) | runner de testes dos pacotes |
+| `@types/node` | ^26 | MIT | devDependency (raiz) | tipos de Node (usados por `@plotfast/core`) |
+
+As transitivas de `vitest` (ex.: `vite`, `esbuild`, `@vitest/*`, `tinypool`,
+`chai`) são MIT/ISC/Apache-2.0/BSD (permissivas). A verificação de licença de
+todo o grafo npm (ferramenta a escolher, Seção 11) roda na CI; nesta tarefa, as
+licenças diretas foram conferidas uma a uma (`pnpm view <pkg> license`).
 
 ## Rust
 
