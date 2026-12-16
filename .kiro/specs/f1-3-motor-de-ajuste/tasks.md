@@ -68,12 +68,12 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
 - [x] Comparar parâmetros apenas nos casos identificáveis e usar tolerâncias
   declaradas antes da execução.
 
-## [ ] 7. Evidência, documentação e handoff (R1–R5)
+## [x] 7. Evidência, documentação e handoff (R1–R5)
 
-- [ ] Atualizar READMEs de `packages/fit`, `native` e `golden/fit` com limites,
+- [x] Atualizar READMEs de `packages/fit`, `native` e `golden/fit` com limites,
   versões, convenções, comandos e exemplos de contrato.
-- [ ] Registrar versões/proveniência do oráculo, saídas observadas, tolerâncias,
+- [x] Registrar versões/proveniência do oráculo, saídas observadas, tolerâncias,
   casos sem revisão e gates multiplataforma ainda abertos.
-- [ ] Executar typecheck, testes do pacote, build CMake e CTest; registrar
+- [x] Executar typecheck, testes do pacote, build CMake e CTest; registrar
   comandos e resultados reais sem ampliar as alegações do ADR-0003.
-- [ ] Registrar conclusão e próximo passo em `docs/devlog/AAAA-MM-DD.md`.
+- [x] Registrar conclusão e próximo passo em `docs/devlog/AAAA-MM-DD.md`.

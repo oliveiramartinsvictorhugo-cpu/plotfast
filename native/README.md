@@ -1,13 +1,15 @@
 # native/
 
 Motor nativo em **C++** (Ceres 2.1.0, Eigen 3.4.0), compilado como *sidecar* do
-aplicativo Tauri. Build por CMake/CTest (ver `.github/workflows/native.yml`).
+aplicativo Tauri. Build por CMake/CTest (ver `.github/workflows/native.yml`). A
+Tarefa 7 da F1-3 verifica localmente o solver `pf_fit`; isso não fecha os gates
+multiplataforma condicionais do ADR-0003.
 
 A versão das dependências é fixa (Seção 4) e só muda por PR com ADR. A
-configuração exata (obtenção de Ceres/Eigen, flags de compilação) sai do spike
-F0-3 e do ADR do motor nativo.
+obtenção de Ceres/Eigen e flags de compilação estão descritas abaixo; as
+dependências e versões continuam fixas pelo ADR do motor nativo.
 
-## Estado (Spike F0-3 e F1-3, Tarefas 3–4)
+## Estado (Spike F0-3 e F1-3)
 
 Interface C, build CMake com Ceres 2.1.0 + Eigen 3.4.0, e **sidecar que emite
 1.000.000 de pontos em frame binário** no stdout.
@@ -50,7 +52,8 @@ unidade de y e covariância row-major. Rank, condição ou covariância
 indisponíveis são NaN, nunca zero; a covariância também marca com NaN as
 entradas de parâmetros fixos. `PF_ERR_INVALID_ARG` descreve entrada inválida,
 `PF_ERR_NUMERICAL` fica reservado a falha interna do solver, e não convergência
-será um resultado `PF_OK` com status `PF_FIT_NO_CONVERGENCE`. Erros não
+é um resultado `PF_OK` com status `PF_FIT_NO_CONVERGENCE`. Entradas com menos
+observações que parâmetros livres são rejeitadas. Erros não
 modificam parcialmente o buffer de saída.
 
 O ABI v2 valida estrutura, comprimentos, finitude, pesos, limites e flags; uma
@@ -84,6 +87,15 @@ arrays científicos como JSON.
 cmake -S native -B native/build && cmake --build native/build && ctest --test-dir native/build
 ```
 
+No Windows com Ninja/MSVC, carregue o ambiente x64 do Visual Studio antes do
+build (por exemplo, `vcvars64.bat`) para que o compilador encontre o Windows SDK.
+O teste end-to-end do solver é `ctest --test-dir native/build
+--output-on-failure`; são cinco alvos: `generator`, `versions`, `frame`,
+`fit_abi` e `fit_solver`. `fit_solver` cobre os três modelos e as fixtures
+sintéticas de `golden/fit/`, pesos, parâmetros fixos/limitados, métricas,
+identificabilidade, incerteza ausente e não convergência. A plataforma e os
+resultados observados das fixtures estão registrados no devlog.
+
 - Padrão: `find_package(Ceres 2.1.0 EXACT)` + `find_package(Eigen3 3.4.0)` (versões
   fixas; divergência = erro de configuração).
 - Reprodutível/offline (CI): `-DPLOTFAST_FETCH_DEPS=ON` baixa Eigen 3.4.0 e
@@ -105,7 +117,7 @@ está neste repositório. O ABI v2 deste repositório é um contrato novo deriva
 dos requisitos F1-3 e documentado aqui; nenhum código do kernel legado foi
 copiado. Compilar sempre **sem `-ffast-math`** (binary64).
 
-### Verificação local (Tarefas 1–3)
+### Verificação histórica (Tarefas 1–3)
 
 - Tarefa 1: compilado/testado com MSVC `/std:c++17 /W4` (sem avisos nossos).
 - Tarefa 2 (verifiquei): configure + build Ninja/MSVC contra Ceres 2.1.0 +
@@ -113,3 +125,13 @@ copiado. Compilar sempre **sem `-ffast-math`** (binary64).
 - Tarefa 3 (verifiquei): `ctest` → **3/3** (+`frame`). Smoke 1M: stdout =
   8.000.032 bytes, cabeçalho e checksum conferidos; pipe fechado cedo → saída
   limpa (exit 4). Só Windows nesta sessão; macOS/Linux ficam para a CI.
+
+### Limites e escopo atual de F1-3
+
+O solver implementa uma observação escalar por ponto para um bloco independente,
+com um único início, três modelos e mínimos quadrados sem perda robusta. Não
+inclui ajuste global, multistart, bandas de confiança, bootstrap ou perfil de
+verossimilhança. Covariância é local e condicional aos critérios acima; não é
+uma incerteza garantida para todos os ajustes. Os testes Ceres/Eigen desta
+entrega foram executados no Windows x64; macOS/Linux continuam sem validação
+local registrada e os gates condicionais do ADR-0003 permanecem abertos.

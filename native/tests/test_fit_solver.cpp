@@ -25,6 +25,23 @@ static bool near(double actual, double expected, double tolerance = 1e-8) {
 // Matches golden/fit/README.md's predeclared 1e-6 absolute parameter tolerance.
 static constexpr double kGoldenParameterTolerance = 1e-6;
 
+static void print_golden_observation(const char* id,
+                                     const std::vector<double>& out,
+                                     int k, int n) {
+  double rss = 0.0;
+  for (int i = 0; i < n; ++i) {
+    const double residual = out[8 + k + i];
+    rss += residual * residual;
+  }
+  std::printf("OBSERVED %s status=%.0f rank=%.0f cost=%.17g rss=%.17g params=",
+              id, out[1], out[3], out[0], rss);
+  for (int p = 0; p < k; ++p) {
+    if (p != 0) std::putchar(',');
+    std::printf("%.17g", out[8 + p]);
+  }
+  std::putchar('\n');
+}
+
 static pf_fit_input make_input(int model, int n, int k, double* x, double* y,
                                double* w, double* starts, int weight_mode) {
   pf_fit_input in{};
@@ -231,6 +248,7 @@ static void test_predeclared_golden_parameters() {
                                  PF_FIT_WEIGHT_NONE);
     const std::vector<double> out = fit(in);
     if (!out.empty()) {
+      print_golden_observation("linear-basic", out, 2, 7);
       CHECK(out[1] == PF_FIT_CONVERGED, "golden linear converged");
       CHECK(out[3] == 2.0, "golden linear is identifiable");
       CHECK(near(out[8], 1.0, kGoldenParameterTolerance), "golden linear intercept");
@@ -247,6 +265,7 @@ static void test_predeclared_golden_parameters() {
                                  starts, PF_FIT_WEIGHT_NONE);
     const std::vector<double> out = fit(in);
     if (!out.empty()) {
+      print_golden_observation("gaussian-basic", out, 4, 6);
       CHECK(out[1] == PF_FIT_CONVERGED, "golden gaussian converged");
       CHECK(out[3] == 4.0, "golden gaussian is identifiable");
       CHECK(near(out[8], 0.5, kGoldenParameterTolerance), "golden gaussian baseline");
@@ -265,6 +284,7 @@ static void test_predeclared_golden_parameters() {
                                  starts, PF_FIT_WEIGHT_NONE);
     const std::vector<double> out = fit(in);
     if (!out.empty()) {
+      print_golden_observation("exponential-basic", out, 3, 6);
       CHECK(out[1] == PF_FIT_CONVERGED, "golden exponential converged");
       CHECK(out[3] == 3.0, "golden exponential is identifiable");
       CHECK(near(out[8], 0.5, kGoldenParameterTolerance), "golden exponential offset");

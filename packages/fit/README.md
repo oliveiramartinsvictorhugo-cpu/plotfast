@@ -1,7 +1,9 @@
 # `@plotfast/fit`
 
-Host-agnostic TypeScript contract and model metadata for PlotFast fitting.
-This package does not open project files, call Tauri, or execute an engine yet.
+Host-agnostic TypeScript contract, request validation and model metadata for
+PlotFast fitting. This package does not open project files, call Tauri or own
+the native process lifecycle; it prepares a typed in-memory payload for an
+adapter to `pf_fit`.
 
 ## Public API
 
@@ -13,8 +15,9 @@ This package does not open project files, call Tauri, or execute an engine yet.
 Model parameters use the units of the input arrays: `x` for positions or time,
 `y` for signal values, and `y/x` for a linear slope. Gaussian `sigma` and
 exponential `tau` must be positive. The first contract version represents one
-independent data block per request. Array validation and engine execution are
-implemented in later F1-3 tasks.
+independent data block per request and one solver start. Global fits,
+multistart, robust losses, profile likelihood and bootstrap are outside this
+contract version.
 
 `prepareFitRequest(request)` validates the request and returns owned typed
 arrays compacted to points whose `include` flag is 1. For `weights: "sigma"`,
@@ -50,3 +53,19 @@ const request: FitRequest = {
 Result uncertainty fields are optional. Missing uncertainty is not represented
 as zero. `cost` follows Ceres' half-sum-of-squares convention; `rss` is the
 unweighted residual sum of squares in the input `y` units.
+
+The descriptors are version `1.0.0` for `linear`, `gaussian` and `exponential`.
+Their parameter order and equations are listed in `models.ts`; Gaussian `sigma`
+and exponential `tau` have positive domains. The adapter rejects a request with
+fewer included observations than free parameters. Solver non-convergence and
+uncertainty availability are represented by `FitResult`; unavailable
+uncertainty is omitted/unknown, never encoded as zero.
+
+## Verification
+
+From the workspace root, run `pnpm --filter @plotfast/fit run typecheck` and
+`pnpm --filter @plotfast/fit test`; `pnpm run typecheck` and `pnpm test` run the
+workspace checks. Current tests verify descriptors, invalid input,
+weight/mask preparation, stable parameter order and source-array immutability.
+Native numerical behavior and ABI layout are tested in `native/` with
+CMake/CTest, against Ceres 2.1.0 and Eigen 3.4.0.

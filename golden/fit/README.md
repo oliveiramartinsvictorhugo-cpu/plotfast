@@ -38,3 +38,24 @@ Comparações exibem cada diferença e retornam código diferente de zero quando
 há divergência. O script é somente leitura: nunca regrava fixture ou resultado.
 O `reviewedBy` vazio indica revisão científica pendente; nenhum caso está
 aprovado para sustentar claims científicas do produto.
+
+## Proveniência e resultados observados
+
+`equation-v1` é a versão deste oráculo analítico interno: cada vetor y é
+calculado diretamente da equação e de `basis.truth`, usando IEEE-754 binary64
+(sem dados experimentais nem código de oráculo externo). `reviewedBy` deve
+continuar vazio até revisão por especialista; esses casos verificam regressão
+de implementação e não constituem validação científica independente.
+
+Para obter os parâmetros observados pelo solver Ceres/Eigen e exercitar as
+tolerâncias predeclaradas, execute:
+
+```sh
+cmake --build native/build
+ctest --test-dir native/build --output-on-failure
+native/build/test_fit_solver
+```
+
+O teste imprime `OBSERVED` com status, posto, cost, RSS e parâmetros de cada
+caso. Registre a plataforma, versões de Ceres/Eigen e a saída observada no
+devlog; não copie automaticamente esses resultados para `expected`.
