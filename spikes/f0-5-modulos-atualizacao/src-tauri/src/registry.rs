@@ -181,6 +181,42 @@ pub fn list(
     }
 }
 
+/// Busca e **valida a assinatura do índice**, devolvendo a entrada do módulo
+/// `id` junto com a `signature` do PACOTE (campo do registro já verificado).
+/// O instalador (Tarefa 6) usa isto para não dar um segundo GET não verificado.
+pub fn entry_with_pkg_signature(
+    base_url: &str,
+    app_version: &str,
+    id: &str,
+) -> Result<Option<(ModuleEntry, String)>, RegistryError> {
+    let (body, sig) = match fetch(base_url, None)? {
+        Fetch::NotModified => return Ok(None), // sem ETag aqui; não deve ocorrer
+        Fetch::Modified { body, sig, .. } => (body, sig),
+    };
+    if !verify_signature(&body, &sig) {
+        return Err(RegistryError::BadSignature);
+    }
+    // JSON agora é confiável.
+    let v: serde_json::Value =
+        serde_json::from_slice(&body).map_err(|e| RegistryError::BadJson(e.to_string()))?;
+    let entries = parse_and_filter(&body, app_version)?;
+    let Some(entry) = entries.into_iter().find(|m| m.id == id) else {
+        return Ok(None);
+    };
+    let pkg_sig = v
+        .get("modules")
+        .and_then(|m| m.as_array())
+        .and_then(|arr| {
+            arr.iter()
+                .find(|m| m.get("id").and_then(|x| x.as_str()) == Some(id))
+        })
+        .and_then(|m| m.get("signature"))
+        .and_then(|s| s.as_str())
+        .ok_or_else(|| RegistryError::BadJson(format!("signature do módulo {id} ausente")))?
+        .to_string();
+    Ok(Some((entry, pkg_sig)))
+}
+
 // --- Comparador SemVer mínimo para `engines.plotfast` ---
 //
 // Suporta um conjunto de comparadores separados por espaço, ex.:

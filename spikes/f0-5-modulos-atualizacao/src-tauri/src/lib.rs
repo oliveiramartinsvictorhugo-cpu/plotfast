@@ -11,6 +11,7 @@
 use serde::Serialize;
 use std::sync::Mutex;
 
+pub mod install;
 pub mod keys;
 pub mod registry;
 
@@ -99,26 +100,51 @@ fn list_modules(cache: tauri::State<'_, RegistryCache>) -> Result<Vec<ModuleEntr
     }
 }
 
-/// Tarefa 6: instalação em etapas (baixa → SHA-256 → assinatura → desempacota →
-/// valida manifest/engines → ativa); falha → quarentena.
+/// Pasta de dados do usuário para módulos (no spike, de teste). Módulos vão para
+/// `<data>/modules/<id>/active|previous`, quarentena em `<data>/quarantine`.
+fn module_data_dir() -> std::path::PathBuf {
+    std::env::var("PLOTFAST_DATA_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir().join("plotfast-spike-f0-5-data"))
+}
+
+fn to_result(o: install::Outcome) -> InstallResult {
+    InstallResult {
+        id: o.id,
+        version: o.version,
+        stage: o.stage.as_str().to_string(),
+        message: o.message,
+        previous_version: o.previous_version,
+    }
+}
+
+/// Tarefa 6: instalação em etapas (baixa → SHA-256 → assinatura → ZIP seguro →
+/// valida manifest/engines → ativa); falha de hash/assinatura/ZIP → quarentena;
+/// incompatível → não instala e sugere atualizar o app.
 #[tauri::command]
 fn install_module(id: String) -> Result<InstallResult, String> {
-    let _ = id;
-    Err("unimplemented: install_module chega na Tarefa 6".into())
+    let base = registry_base_url();
+    install::install(&base, &module_data_dir(), &id)
+        .map(to_result)
+        .map_err(|e| e.to_string())
 }
 
-/// Tarefa 6: atualizar um módulo instalado para a versão do registro.
+/// Tarefa 6: atualizar um módulo instalado para a versão do registro (mesmo
+/// caminho da instalação: a versão ativa atual vira a anterior).
 #[tauri::command]
 fn update_module(id: String) -> Result<InstallResult, String> {
-    let _ = id;
-    Err("unimplemented: update_module chega na Tarefa 6".into())
+    let base = registry_base_url();
+    install::install(&base, &module_data_dir(), &id)
+        .map(to_result)
+        .map_err(|e| e.to_string())
 }
 
-/// Tarefa 6: reverter para a versão anterior guardada no disco, sem baixar.
+/// Tarefa 6: reverter para a versão anterior guardada no disco, **sem baixar**.
 #[tauri::command]
 fn revert_module(id: String) -> Result<InstallResult, String> {
-    let _ = id;
-    Err("unimplemented: revert_module chega na Tarefa 6".into())
+    install::revert(&module_data_dir(), &id)
+        .map(to_result)
+        .map_err(|e| e.to_string())
 }
 
 /// Tarefa 8: verificar a atualização do app pelo `latest.json` (endpoints

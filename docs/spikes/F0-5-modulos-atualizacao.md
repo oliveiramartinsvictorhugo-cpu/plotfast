@@ -1,10 +1,11 @@
 # Spike F0-5 — Fluxo de módulos e atualização (relatório)
 
-Status: **em andamento** (Tarefas 1–5 concluídas; Tarefas 6–11 pendentes).
+Status: **em andamento** (Tarefas 1–6 concluídas; Tarefas 7–11 pendentes).
 Última atualização: 2026-12-15.
 Protótipo: `spikes/f0-5-modulos-atualizacao/` (crate `verify-deps/` da Tarefa 1 +
 casca Tauri 2 da Tarefa 2 + chaves de teste da Tarefa 3 + pacote/registry de
-exemplo da Tarefa 4 + cliente do registro da Tarefa 5).
+exemplo da Tarefa 4 + cliente do registro da Tarefa 5 + instalador em etapas da
+Tarefa 6).
 Spec: `.kiro/specs/f0-5-modulos-atualizacao/`.
 
 ## 1. Objetivo e critérios
@@ -17,9 +18,9 @@ com assinatura obrigatória (Seções 4, 6, 20 e 21 do plano).
 | # | Critério do gate | Alvo | Estado |
 | --- | --- | --- | --- |
 | 1 | `registry.json`/`latest.json` assinados e estáticos; cliente sem API do GitHub; ETag | repo/servidor de teste | parcial — `registry.json`+`.sig` (T4); cliente GET+ETag/304+assinatura (T5); `latest.json` do app = T8 |
-| 2 | Download confere SHA-256 **e** assinatura; falha → quarentena com msg clara | caso bom + 2 falhas | pendente (Tarefa 6) |
-| 3 | `manifest.json` validado; `version`==tag; filtro `engines.plotfast` | — | parcial — manifesto `version`==tag+`engines` (T4); filtro de compat. no cliente (T5); validação na instalação = T6 |
-| 4 | Instalação em etapas (tmp→ativa, somente leitura) + reverter v2→v1 sem baixar | — | pendente (Tarefa 6) |
+| 2 | Download confere SHA-256 **e** assinatura; falha → quarentena com msg clara | caso bom + 2 falhas | **OK** (T6: bom + sha256 + assinatura → quarentena na etapa certa) |
+| 3 | `manifest.json` validado; `version`==tag; filtro `engines.plotfast` | — | **OK** (manifesto T4; filtro cliente T5; validação+incompat. na instalação T6) |
+| 4 | Instalação em etapas (tmp→ativa, somente leitura) + reverter v2→v1 sem baixar | — | **OK** (T6: somente leitura; v1→v2→reverter→v1) |
 | 5 | Atualização do app por `latest.json`: valida inteiro, não rebaixa, assinatura obrigatória, aceite | 3 casos de versão + assinatura inválida | pendente (Tarefa 8) |
 | 6 | `uploadUpdaterJson: false`; `latest.json` gerado sem segredos | — | pendente (Tarefa 8) |
 | 7 | Pendências "a conferir" da Seção 20 (release-please, imutabilidade, assinatura do atualizador) | com resultado | pendente (Tarefa 9) |
@@ -281,3 +282,48 @@ Sobre os assets assinados reais (Tarefa 4):
 - O `base_url` do registro vem de `PLOTFAST_REGISTRY_URL` (o servidor de teste a
   define); o default aponta para um Pages de teste. A medição pela ponte na
   janela real é a Tarefa 10.
+
+## 7. Tarefa 6 — Instalador em etapas + quarentena + reversão — CONCLUÍDA
+
+### Implementação (`src-tauri/src/install.rs`)
+Ordem obrigatória (design.md §4), tratando o `.plotfast-module` como entrada
+**não confiável**:
+1. **incompatível** pré-filtrado (`engines.plotfast` vs. app) → não instala,
+   sugere atualizar o app (não é quarentena);
+2. baixar o asset (`ureq`, sem API do GitHub);
+3. **SHA-256** vs. `registry.json` → diverge → **quarentena** (`sha256-checked`);
+4. **assinatura do pacote** (Ed25519, `MODULE_PUBKEYS` ativa→reserva) sobre os
+   bytes do ZIP → falha → **quarentena** (`signature-checked`);
+5. **ZIP seguro**: `ZipArchive::validate_header_consistency()` (cobre a
+   RUSTSEC-2026-0548, divergência header local × central) + recusa de path
+   traversal (`enclosed_name` + checagem de `..`/raiz); valida `manifest.json`
+   e `version`==registro → falha → quarentena (`unpacked`/`manifest-validated`);
+6. só então troca a versão **ativa** (somente leitura, sem admin), guardando a
+   **anterior**.
+- `revert` troca `active`↔`previous` **sem baixar nada**.
+- Quarentena grava o pacote recusado em `<data>/quarantine/` com a etapa no nome.
+- `registry::entry_with_pkg_signature`: busca única com a assinatura do índice
+  já validada → entrada + `signature` do pacote (sem 2º GET não confiável).
+
+### Verificado (rodei) — harness `install_bench` (servidor estático só-`std`)
+Monta variantes do registro assinadas com a seed de módulos; exercita os 5 casos:
+1. **caso bom**: instala e ativa; `main.js` **somente leitura = true**;
+2. **SHA-256 divergente** → quarentena na etapa `sha256-checked`;
+3. **assinatura do pacote inválida** → quarentena em `signature-checked`;
+4. **incompatível** (`engines >=0.2.0 <0.3.0` vs. app `0.1.0`) → **não instala**,
+   mensagem "atualize o app primeiro";
+5. **v1 → v2 → reverter → v1**: v2 (asset real, manifest 2.0.0) instala com v1
+   preservada; `revert` **sem baixar** devolve a ativa para v1.0.0.
+- Testes unitários de `install.rs` (3/3): `safe_extract` recusa path traversal;
+  exige `manifest.json`; strings de etapa batem com o contrato TS.
+- `cargo test` **8/8**; clippy limpo (um `#[allow(clippy::permissions_set_readonly_false)]`
+  justificado — limpar o bit só-leitura no Windows para apagar nossos próprios
+  arquivos de módulo); `cargo fmt --check` exit 0; `cargo deny … check` ok (sem
+  crate nova). Só Windows; macOS/Linux = Tarefas 10/11.
+
+### Decisão / limitação
+- Layout sob a pasta de dados: `modules/<id>/active`, `modules/<id>/previous`,
+  `quarantine/`, `tmp/`. Versão marcada em `active/.version`.
+- O instalado é somente leitura; `remove_dir_all_rw` limpa o bit antes de apagar
+  (necessário no Windows). Isso é gestão dos nossos próprios arquivos, não uma
+  política de segurança de conteúdo de terceiros.
