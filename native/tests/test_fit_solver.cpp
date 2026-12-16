@@ -22,6 +22,9 @@ static bool near(double actual, double expected, double tolerance = 1e-8) {
   return std::isfinite(actual) && std::abs(actual - expected) <= tolerance;
 }
 
+// Matches golden/fit/README.md's predeclared 1e-6 absolute parameter tolerance.
+static constexpr double kGoldenParameterTolerance = 1e-6;
+
 static pf_fit_input make_input(int model, int n, int k, double* x, double* y,
                                double* w, double* starts, int weight_mode) {
   pf_fit_input in{};
@@ -173,12 +176,112 @@ static void test_no_convergence_is_a_result_state() {
   CHECK(out[5] == 0.0, "non-converged fit has no covariance");
 }
 
+static void test_metrics_rank_and_insufficient_degrees_of_freedom() {
+  constexpr int n = 5;
+  double x[n] = {-2.0, -1.0, 0.0, 1.0, 2.0};
+  double y[n] = {-2.9, -1.2, 1.1, 2.8, 5.05};
+  double w[n] = {1.0, 1.0, 1.0, 1.0, 1.0};
+  double starts[] = {0.0, 1.0};
+  pf_fit_input in = make_input(PF_FIT_MODEL_LINEAR, n, 2, x, y, w, starts,
+                               PF_FIT_WEIGHT_NONE);
+  const std::vector<double> out = fit(in);
+  if (out.empty()) return;
+  double rss = 0.0;
+  for (int i = 0; i < n; ++i) rss += out[10 + i] * out[10 + i];
+  CHECK(near(out[0], 0.5 * rss, 1e-12),
+        "none-weight cost is half the unweighted residual sum of squares");
+  CHECK(out[3] == 2.0, "identified linear fit reports full free-parameter rank");
+
+  for (int i = 0; i < n; ++i) {
+    x[i] = 1.0;
+    y[i] = 2.0 + static_cast<double>(i);
+  }
+  const std::vector<double> rank_deficient = fit(in);
+  if (rank_deficient.empty()) return;
+  CHECK(rank_deficient[3] == 1.0, "repeated x values report deficient rank");
+  CHECK(std::isnan(rank_deficient[4]), "condition is unknown for deficient rank");
+  CHECK(rank_deficient[5] == 0.0, "covariance omitted for deficient rank");
+  const size_t covariance = 8u + 2u + n;
+  for (size_t i = covariance; i < rank_deficient.size(); ++i) {
+    CHECK(std::isnan(rank_deficient[i]), "rank-deficient covariance is unavailable");
+  }
+
+  // Exactly two observations identify the two linear parameters but leave no
+  // residual degrees of freedom for a common-scale uncertainty estimate.
+  double x_two[] = {0.0, 1.0};
+  double y_two[] = {1.0, 3.0};
+  double w_two[] = {1.0, 1.0};
+  in = make_input(PF_FIT_MODEL_LINEAR, 2, 2, x_two, y_two, w_two, starts,
+                  PF_FIT_WEIGHT_COMMON_SCALE);
+  const std::vector<double> no_dof = fit(in);
+  if (no_dof.empty()) return;
+  CHECK(no_dof[3] == 2.0, "two-point linear fit remains identifiable");
+  CHECK(no_dof[5] == 0.0, "covariance omitted without residual degrees of freedom");
+}
+
+static void test_predeclared_golden_parameters() {
+  // These inputs and truths mirror golden/fit/*-basic.json. Parameter checks
+  // are only made for the full-rank, identifiable cases.
+  {
+    double x[] = {-3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0};
+    double y[] = {-5.0, -3.0, -1.0, 1.0, 3.0, 5.0, 7.0};
+    double w[] = {1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
+    double starts[] = {0.0, 0.0};
+    pf_fit_input in = make_input(PF_FIT_MODEL_LINEAR, 7, 2, x, y, w, starts,
+                                 PF_FIT_WEIGHT_NONE);
+    const std::vector<double> out = fit(in);
+    if (!out.empty()) {
+      CHECK(out[1] == PF_FIT_CONVERGED, "golden linear converged");
+      CHECK(out[3] == 2.0, "golden linear is identifiable");
+      CHECK(near(out[8], 1.0, kGoldenParameterTolerance), "golden linear intercept");
+      CHECK(near(out[9], 2.0, kGoldenParameterTolerance), "golden linear slope");
+    }
+  }
+  {
+    double x[] = {-2.0, -1.0, 0.0, 1.0, 2.0, 3.0};
+    double y[] = {0.770670566473225, 1.713061319425267, 2.5,
+                  1.713061319425267, 0.770670566473225, 0.522217993076484};
+    double w[] = {1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
+    double starts[] = {0.2, 1.5, 0.2, 1.2};
+    pf_fit_input in = make_input(PF_FIT_MODEL_GAUSSIAN, 6, 4, x, y, w,
+                                 starts, PF_FIT_WEIGHT_NONE);
+    const std::vector<double> out = fit(in);
+    if (!out.empty()) {
+      CHECK(out[1] == PF_FIT_CONVERGED, "golden gaussian converged");
+      CHECK(out[3] == 4.0, "golden gaussian is identifiable");
+      CHECK(near(out[8], 0.5, kGoldenParameterTolerance), "golden gaussian baseline");
+      CHECK(near(out[9], 2.0, kGoldenParameterTolerance), "golden gaussian amplitude");
+      CHECK(near(out[10], 0.0, kGoldenParameterTolerance), "golden gaussian center");
+      CHECK(near(out[11], 1.0, kGoldenParameterTolerance), "golden gaussian sigma");
+    }
+  }
+  {
+    double x[] = {0.0, 1.0, 2.0, 3.0, 4.0, 5.0};
+    double y[] = {2.5, 1.526834238065184, 1.0271942762314534,
+                  0.7706705664732254, 0.6389669024456031, 0.5713479866945048};
+    double w[] = {1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
+    double starts[] = {0.2, 1.5, 2.0};
+    pf_fit_input in = make_input(PF_FIT_MODEL_EXPONENTIAL, 6, 3, x, y, w,
+                                 starts, PF_FIT_WEIGHT_NONE);
+    const std::vector<double> out = fit(in);
+    if (!out.empty()) {
+      CHECK(out[1] == PF_FIT_CONVERGED, "golden exponential converged");
+      CHECK(out[3] == 3.0, "golden exponential is identifiable");
+      CHECK(near(out[8], 0.5, kGoldenParameterTolerance), "golden exponential offset");
+      CHECK(near(out[9], 2.0, kGoldenParameterTolerance), "golden exponential amplitude");
+      CHECK(near(out[10], 1.5, kGoldenParameterTolerance), "golden exponential tau");
+    }
+  }
+}
+
 int main() {
   test_linear_recovery_and_unknown_uncertainty();
   test_gaussian_autodiff_sigma_and_covariance();
   test_exponential_recovery_and_common_scale();
   test_fixed_parameter_and_active_bound();
   test_no_convergence_is_a_result_state();
+  test_metrics_rank_and_insufficient_degrees_of_freedom();
+  test_predeclared_golden_parameters();
   if (failures == 0) std::puts("OK: Ceres fit solver tests passed");
   return failures == 0 ? 0 : 1;
 }

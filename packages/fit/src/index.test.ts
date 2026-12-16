@@ -99,6 +99,45 @@ describe("@plotfast/fit public contract metadata", () => {
     expect(prepared.nativeWeightMode).toBe(1);
   });
 
+  it("packs ordered parameter flags and bounds without mutating source arrays", () => {
+    const x = new Float64Array([0, 1, 2]);
+    const y = new Float64Array([1, 3, 5]);
+    const include = new Uint8Array([1, 1, 1]);
+    const sigma = new Float64Array([2, 4, 8]);
+    const before = {
+      x: x.slice(),
+      y: y.slice(),
+      include: include.slice(),
+      sigma: sigma.slice(),
+    };
+    const request = makeRequest({
+      x,
+      y,
+      include,
+      sigma,
+      weights: "sigma",
+      params: [
+        { name: "intercept", value: 1, fixed: true, lower: 0, upper: 2 },
+        { name: "slope", value: 2, lower: 1, upper: 3 },
+      ],
+    });
+
+    const prepared = prepareFitRequest(request);
+
+    expect(prepared.nativeModelId).toBe(1);
+    expect(prepared.params).toEqual([
+      { name: "intercept", initial: 1, fixed: true, lower: 0, upper: 2 },
+      { name: "slope", initial: 2, fixed: false, lower: 1, upper: 3 },
+    ]);
+    expect(prepared.x).not.toBe(x);
+    expect(prepared.y).not.toBe(y);
+    expect(prepared.weights).toEqual(new Float64Array([0.5, 0.25, 0.125]));
+    expect(x).toEqual(before.x);
+    expect(y).toEqual(before.y);
+    expect(include).toEqual(before.include);
+    expect(sigma).toEqual(before.sigma);
+  });
+
   it("uses unit weights for none/common-scale and distinguishes scale policy", () => {
     const request = makeRequest({ weights: "common-scale" });
     const prepared = prepareFitRequest(request);

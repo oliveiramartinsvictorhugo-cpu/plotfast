@@ -86,6 +86,18 @@ int main() {
   CHECK(unchanged(out, sentinel), "invalid model leaves output untouched");
   in = valid_linear_input(x, y, w, starts);
 
+  in.k = 3;
+  CHECK(pf_fit(&in, out.data(), out.size()) == PF_ERR_INVALID_ARG,
+        "model parameter dimension mismatch rejected");
+  CHECK(unchanged(out, sentinel), "invalid dimensions leave output untouched");
+  in = valid_linear_input(x, y, w, starts);
+
+  in.n = 1;
+  CHECK(pf_fit(&in, out.data(), out.size()) == PF_ERR_INVALID_ARG,
+        "fewer observations than free parameters rejected");
+  CHECK(unchanged(out, sentinel), "insufficient data leaves output untouched");
+  in = valid_linear_input(x, y, w, starts);
+
   in.n_starts = 2;
   CHECK(pf_fit(&in, out.data(), out.size()) == PF_ERR_INVALID_ARG,
         "ABI v2 rejects unsupported multistart input");
@@ -108,6 +120,16 @@ int main() {
   CHECK(pf_fit(&in, out.data(), out.size()) == PF_ERR_INVALID_ARG,
         "non-finite x rejected");
   x[1] = 1.0;
+
+  y[1] = std::numeric_limits<double>::infinity();
+  CHECK(pf_fit(&in, out.data(), out.size()) == PF_ERR_INVALID_ARG,
+        "non-finite y rejected");
+  y[1] = 3.0;
+
+  starts[0] = std::numeric_limits<double>::quiet_NaN();
+  CHECK(pf_fit(&in, out.data(), out.size()) == PF_ERR_INVALID_ARG,
+        "non-finite initial parameter rejected");
+  starts[0] = 0.0;
 
   uint8_t invalid_fixed[] = {0, 2};
   in.fixed = invalid_fixed;

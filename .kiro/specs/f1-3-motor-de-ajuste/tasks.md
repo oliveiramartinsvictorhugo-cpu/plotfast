@@ -57,15 +57,15 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
 - [x] Adicionar validador/comparador que mostre diferenças sem modificar
   valores esperados.
 
-## [ ] 6. Cobertura nativa e TypeScript (R1–R5)
+## [x] 6. Cobertura nativa e TypeScript (R1–R5)
 
-- [ ] Adicionar testes CTest para três modelos, pesos, máscara, fixos, limites,
+- [x] Adicionar testes CTest para três modelos, pesos, máscara, fixos, limites,
   dimensões, não finitos, insuficiência de dados e não convergência.
-- [ ] Adicionar testes Vitest para contrato, validação, descriptors e
+- [x] Adicionar testes Vitest para contrato, validação, descriptors e
   empacotamento ABI; conferir que arrays originais não são alterados.
-- [ ] Conferir custo vs RSS, graus de liberdade, posto e ausência de SE quando
+- [x] Conferir custo vs RSS, graus de liberdade, posto e ausência de SE quando
   parâmetro estiver em limite, não convergir ou não for identificável.
-- [ ] Comparar parâmetros apenas nos casos identificáveis e usar tolerâncias
+- [x] Comparar parâmetros apenas nos casos identificáveis e usar tolerâncias
   declaradas antes da execução.
 
 ## [ ] 7. Evidência, documentação e handoff (R1–R5)

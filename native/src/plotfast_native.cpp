@@ -193,6 +193,7 @@ bool valid_fit_input(const pf_fit_input* in) {
   const size_t starts_count = static_cast<size_t>(in->n_starts);
   if (starts_count > std::numeric_limits<size_t>::max() / k) return false;
   const size_t total_starts = starts_count * k;
+  size_t free_parameters = k;
 
   for (size_t i = 0; i < n; ++i) {
     if (!std::isfinite(in->x[i]) || !std::isfinite(in->y[i]) ||
@@ -212,7 +213,9 @@ bool valid_fit_input(const pf_fit_input* in) {
       return false;
     }
     if (in->fixed && in->fixed[p] > 1) return false;
+    if (in->fixed && in->fixed[p] == 1) --free_parameters;
   }
+  if (n < free_parameters) return false;
   for (size_t i = 0; i < total_starts; ++i) {
     if (!std::isfinite(in->starts[i])) return false;
   }
