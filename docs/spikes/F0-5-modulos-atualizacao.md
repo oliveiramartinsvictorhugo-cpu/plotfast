@@ -1,11 +1,11 @@
 # Spike F0-5 — Fluxo de módulos e atualização (relatório)
 
-Status: **em andamento** (Tarefas 1–7 concluídas; Tarefas 8–11 pendentes).
+Status: **em andamento** (Tarefas 1–8 concluídas; Tarefas 9–11 pendentes).
 Última atualização: 2026-12-15.
 Protótipo: `spikes/f0-5-modulos-atualizacao/` (crate `verify-deps/` da Tarefa 1 +
 casca Tauri 2 da Tarefa 2 + chaves de teste da Tarefa 3 + pacote/registry de
 exemplo da Tarefa 4 + cliente do registro da Tarefa 5 + instalador em etapas da
-Tarefa 6 + protocolo próprio da Tarefa 7).
+Tarefa 6 + protocolo próprio da Tarefa 7 + atualização por latest.json da Tarefa 8).
 Spec: `.kiro/specs/f0-5-modulos-atualizacao/`.
 
 ## 1. Objetivo e critérios
@@ -21,8 +21,8 @@ com assinatura obrigatória (Seções 4, 6, 20 e 21 do plano).
 | 2 | Download confere SHA-256 **e** assinatura; falha → quarentena com msg clara | caso bom + 2 falhas | **OK** (T6: bom + sha256 + assinatura → quarentena na etapa certa) |
 | 3 | `manifest.json` validado; `version`==tag; filtro `engines.plotfast` | — | **OK** (manifesto T4; filtro cliente T5; validação+incompat. na instalação T6) |
 | 4 | Instalação em etapas (tmp→ativa, somente leitura) + reverter v2→v1 sem baixar | — | **OK** (T6: somente leitura; v1→v2→reverter→v1) |
-| 5 | Atualização do app por `latest.json`: valida inteiro, não rebaixa, assinatura obrigatória, aceite | 3 casos de versão + assinatura inválida | pendente (Tarefa 8) |
-| 6 | `uploadUpdaterJson: false`; `latest.json` gerado sem segredos | — | pendente (Tarefa 8) |
+| 5 | Atualização do app por `latest.json`: valida inteiro, não rebaixa, assinatura obrigatória, aceite | 3 casos de versão + assinatura inválida | **OK** (T8: fallback, maior/igual/menor, arquivo inteiro, assinatura ativa→reserva + adulterado; aceite na janela = T10) |
+| 6 | `uploadUpdaterJson: false`; `latest.json` gerado sem segredos | — | parcial — `uploadUpdaterJson: false` documentado + `latest.json` validado/consumido (T8); geração sem segredos = T9 |
 | 7 | Pendências "a conferir" da Seção 20 (release-please, imutabilidade, assinatura do atualizador) | com resultado | pendente (Tarefa 9) |
 | 8 | Módulo carrega sem reiniciar | — | parcial — protocolo + loader `import()` prontos, serviço/resolução testados (T7); round-trip no WebView2 vivo = T10 |
 
@@ -363,3 +363,42 @@ O **mecanismo** (registro do protocolo, serviço confinado à `active/`,
 executar `hello` na janela real) é exercitado no **autobench da Tarefa 10**
 (medição na janela), pois precisa de sessão GUI. Decisão: não duplicar o autobench
 aqui; a Tarefa 10 cobre a janela real. Só Windows; macOS/Linux = Tarefas 10/11.
+
+## 9. Tarefa 8 — Atualização do app por `latest.json` — CONCLUÍDA
+
+### Implementação (`src-tauri/src/app_update.rs` + `lib.rs`)
+Regras do atualizador como **código nosso e testável** (design.md §1/§7); a
+instalação do binário em si fica com o `tauri-plugin-updater` em produção:
+- **Endpoints com fallback** (`fetch_latest`): tenta `[domínio, Pages]` em ordem;
+  o 2º só após o 1º responder **fora de 2XX** (Seção 21). No spike,
+  `PLOTFAST_UPDATE_ENDPOINTS` aponta para o servidor de teste.
+- **Valida o arquivo inteiro antes de comparar** (`parse_and_validate`): toda
+  plataforma precisa de `url`+`signature`; uma incompleta invalida o `latest.json`
+  inteiro.
+- **Comparador não rebaixa** (`is_newer`): só `version > current` é oferecido.
+- **Assinatura obrigatória minisign, ativa → reserva** (`verify_update_signature`):
+  decodifica o `.sig` base64 do `tauri signer` → bloco minisign → `minisign-verify`
+  contra `UPDATER_PUBKEY_ACTIVE` e, se falhar, `UPDATER_PUBKEY_BACKUP` (rotação).
+  Não desligável.
+- `apply_app_update` delega a instalação ao `tauri-plugin-updater` (com aceite).
+
+### Verificado (rodei) — harness `update_bench` (sem GUI, 127.0.0.1)
+Com assinaturas minisign **reais** do `tauri signer sign` (chaves ativa/reserva):
+1. **Fallback de endpoint**: 1º HTTP 500 → 2º 200 usado.
+2. **Comparador não rebaixa**: app 0.1.0 vs 0.2.0 oferece; igual/menor não.
+3. **Arquivo inteiro**: plataforma sem `signature` → `InvalidManifest`.
+4. **Assinatura ativa→reserva**: (4a) artefato assinado pela **ativa** verifica;
+   (4b) **rotação** — assinado só pela **reserva** verifica; (4c) artefato
+   **adulterado** recusado (nem ativa nem reserva).
+- Testes unitários de `app_update.rs` 3/3 (comparador, arquivo inteiro, assinatura
+  inválida). `cargo test` **15/15**; `pnpm run build` exit 0; `cargo build` 0 avisos;
+  clippy limpo; `cargo fmt --check` exit 0; `cargo deny … check` ok (sem crate nova).
+
+### Decisão / limitação
+- Como no registro/instalador, a **lógica** do `latest.json` é nossa e testável; a
+  troca do binário é do `tauri-plugin-updater` (que também confere minisign, não
+  desligável). O **diálogo de aceite** (instalar agora / lembrar / pular) é UI da
+  janela — exercitado no autobench da **Tarefa 10**.
+- `uploadUpdaterJson: false` e o `latest.json` no Pages já documentados; **gerar**
+  o `latest.json` por `tools/make-latest-json` **sem segredos** é parte da Tarefa 9.
+- Só Windows; macOS/Linux = Tarefas 10/11.

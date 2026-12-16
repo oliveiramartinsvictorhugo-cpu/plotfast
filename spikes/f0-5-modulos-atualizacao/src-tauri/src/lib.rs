@@ -1,16 +1,17 @@
 //! Spike 5 (F0-5) — casca Tauri 2 do fluxo de módulos e atualização.
 //!
 //! Núcleo Rust fino atrás da ponte `PlotFastHost` (TS): o webview nunca baixa,
-//! confere assinatura nem mexe no disco direto; chama os comandos abaixo. Nesta
-//! Tarefa 2 (scaffold), os comandos de módulo/atualização são **stubs
-//! explícitos** (`Err("unimplemented…")`), com o contrato de tipos já fixado
-//! para as Tarefas 5–8. O `tauri-plugin-updater` já é registrado (desktop), com
-//! `endpoints` + `pubkey` em `tauri.conf.json`; a verificação/instalação reais
-//! entram na Tarefa 8.
+//! confere assinatura nem mexe no disco direto; chama os comandos abaixo.
+//! `list_modules`/`install_module`/`update_module`/`revert_module`/`module_url`
+//! e `check_app_update` são reais (Tarefas 5–8); `apply_app_update` delega a
+//! instalação ao `tauri-plugin-updater` em produção. O `tauri-plugin-updater` é
+//! registrado (desktop) com `endpoints` + `pubkey` em `tauri.conf.json`.
 
 use serde::Serialize;
+use std::io::Read;
 use std::sync::Mutex;
 
+pub mod app_update;
 pub mod install;
 pub mod keys;
 pub mod protocol;
@@ -170,18 +171,82 @@ fn module_url(id: String, file: String) -> String {
     }
 }
 
-/// Tarefa 8: verificar a atualização do app pelo `latest.json` (endpoints
-/// [domínio, Pages]), validando o arquivo inteiro e a assinatura obrigatória;
-/// o comparador não rebaixa.
-#[tauri::command]
-fn check_app_update() -> Result<AppUpdateInfo, String> {
-    Err("unimplemented: check_app_update chega na Tarefa 8".into())
+/// Endpoints de atualização (em ordem): o 2º só é tentado após o 1º responder
+/// fora de 2XX. No spike, `PLOTFAST_UPDATE_ENDPOINTS` (separados por vírgula)
+/// aponta para o servidor de teste; o default reflete [domínio, Pages].
+fn update_endpoints() -> Vec<String> {
+    std::env::var("PLOTFAST_UPDATE_ENDPOINTS")
+        .ok()
+        .map(|s| {
+            s.split(',')
+                .map(|e| e.trim().to_string())
+                .filter(|e| !e.is_empty())
+                .collect()
+        })
+        .unwrap_or_else(|| {
+            vec![
+                "https://plotfast.example/updates/stable/pt-BR/latest.json".to_string(),
+                "https://plotfast-test.github.io/updates/stable/pt-BR/latest.json".to_string(),
+            ]
+        })
 }
 
-/// Tarefa 8: instalar a atualização do app **com o aceite do usuário**.
+/// Busca o `latest.json` tentando os endpoints em ordem; o próximo só após o
+/// anterior responder fora de 2XX (Seção 21). Devolve o corpo do primeiro 2XX.
+fn fetch_latest(endpoints: &[String]) -> Result<Vec<u8>, app_update::UpdateError> {
+    let agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .new_agent();
+    for ep in endpoints {
+        let Ok(mut resp) = agent.get(ep).call() else {
+            continue; // erro de transporte → tenta o próximo
+        };
+        if resp.status().as_u16() / 100 != 2 {
+            continue; // fora de 2XX → próximo endpoint
+        }
+        let mut body = Vec::new();
+        if resp.body_mut().as_reader().read_to_end(&mut body).is_ok() {
+            return Ok(body);
+        }
+    }
+    Err(app_update::UpdateError::AllEndpointsFailed)
+}
+
+/// Tarefa 8: verifica a atualização pelo `latest.json` — endpoints com fallback,
+/// **valida o arquivo inteiro antes de comparar**, comparador **não rebaixa**.
+/// A assinatura é conferida na hora de instalar (`apply_app_update`); aqui já
+/// recusamos um `latest.json` inválido.
+#[tauri::command]
+fn check_app_update() -> Result<AppUpdateInfo, String> {
+    let endpoints = update_endpoints();
+    let body = fetch_latest(&endpoints).map_err(|e| e.to_string())?;
+    let manifest = app_update::parse_and_validate(&body).map_err(|e| e.to_string())?;
+    let current = registry::APP_VERSION;
+    let available = app_update::is_newer(&manifest.version, current);
+    Ok(AppUpdateInfo {
+        available,
+        current_version: current.to_string(),
+        new_version: if available {
+            Some(manifest.version)
+        } else {
+            None
+        },
+        notes: manifest.notes,
+        size_bytes: None,
+    })
+}
+
+/// Tarefa 8: instala a atualização **com o aceite do usuário**. No spike, o
+/// front chama isto só após o diálogo de aceite; a instalação em si, em produção,
+/// é do `tauri-plugin-updater` (que também confere a assinatura minisign, não
+/// desligável). O stub de instalação fica explícito aqui.
 #[tauri::command]
 fn apply_app_update() -> Result<(), String> {
-    Err("unimplemented: apply_app_update chega na Tarefa 8".into())
+    // A instalação real (download + verificação minisign + troca do binário) é
+    // delegada ao tauri-plugin-updater no fluxo de produção; o spike exercita a
+    // verificação de assinatura (ativa→reserva) no harness `update_bench`.
+    Err("apply_app_update: no spike a instalação é delegada ao tauri-plugin-updater (com aceite); ver update_bench para a verificação de assinatura".into())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
