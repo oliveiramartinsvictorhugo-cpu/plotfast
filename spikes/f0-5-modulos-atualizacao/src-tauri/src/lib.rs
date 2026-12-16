@@ -13,6 +13,7 @@ use std::sync::Mutex;
 
 pub mod install;
 pub mod keys;
+pub mod protocol;
 pub mod registry;
 
 /// Teste de ponte (como no F0-3/F0-4): confirma que o webview alcança o núcleo.
@@ -147,6 +148,28 @@ fn revert_module(id: String) -> Result<InstallResult, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Resposta 404 do protocolo próprio (caminho inseguro ou arquivo inexistente).
+fn not_found() -> tauri::http::Response<Vec<u8>> {
+    tauri::http::Response::builder()
+        .status(404)
+        .header(tauri::http::header::CONTENT_TYPE, "text/plain")
+        .body(b"not found".to_vec())
+        .unwrap()
+}
+
+/// Tarefa 7: URL do protocolo próprio para um arquivo do módulo instalado. O
+/// webview faz `import()` desta URL e carrega o código **sem reiniciar**. O host
+/// varia por plataforma (Windows: `http://<scheme>.localhost/...`).
+#[tauri::command]
+fn module_url(id: String, file: String) -> String {
+    let path = format!("{id}/{file}");
+    if cfg!(windows) {
+        format!("http://{}.localhost/{path}", protocol::SCHEME)
+    } else {
+        format!("{}://localhost/{path}", protocol::SCHEME)
+    }
+}
+
 /// Tarefa 8: verificar a atualização do app pelo `latest.json` (endpoints
 /// [domínio, Pages]), validando o arquivo inteiro e a assinatura obrigatória;
 /// o comparador não rebaixa.
@@ -165,6 +188,36 @@ fn apply_app_update() -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .manage(RegistryCache::default())
+        // Protocolo próprio que serve os arquivos do módulo instalado, sob a
+        // pasta `active/`, para o webview carregar o código sob demanda sem
+        // reiniciar (Tarefa 7). Confinado à `active/` por `protocol::resolve_path`.
+        .register_uri_scheme_protocol(protocol::SCHEME, |_ctx, request| {
+            let url = request.uri().to_string();
+            // Extrai o path da URL (após o host), de forma robusta a `scheme://`
+            // e a `http://scheme.localhost`.
+            let path = request.uri().path().to_string();
+            match protocol::resolve_path(&module_data_dir(), &path) {
+                Some(p) => match std::fs::read(&p) {
+                    Ok(bytes) => tauri::http::Response::builder()
+                        .status(200)
+                        .header(
+                            tauri::http::header::CONTENT_TYPE,
+                            protocol::content_type(&p),
+                        )
+                        // O webview carrega por import() do mesmo app; libera CORS
+                        // para o fetch nativo (origem varia por plataforma).
+                        .header("Access-Control-Allow-Origin", "*")
+                        .body(bytes)
+                        .unwrap(),
+                    Err(_) => not_found(),
+                },
+                None => {
+                    // caminho inseguro ou inexistente → 404, nunca serve fora da active.
+                    let _ = url;
+                    not_found()
+                }
+            }
+        })
         .setup(|app| {
             // O atualizador só existe no desktop (doc do plugin). A verificação
             // de assinatura (pubkey em tauri.conf.json) é obrigatória e não se
@@ -180,6 +233,7 @@ pub fn run() {
             install_module,
             update_module,
             revert_module,
+            module_url,
             check_app_update,
             apply_app_update
         ])

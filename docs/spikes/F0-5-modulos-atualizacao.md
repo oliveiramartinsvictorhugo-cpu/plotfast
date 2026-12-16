@@ -1,11 +1,11 @@
 # Spike F0-5 — Fluxo de módulos e atualização (relatório)
 
-Status: **em andamento** (Tarefas 1–6 concluídas; Tarefas 7–11 pendentes).
+Status: **em andamento** (Tarefas 1–7 concluídas; Tarefas 8–11 pendentes).
 Última atualização: 2026-12-15.
 Protótipo: `spikes/f0-5-modulos-atualizacao/` (crate `verify-deps/` da Tarefa 1 +
 casca Tauri 2 da Tarefa 2 + chaves de teste da Tarefa 3 + pacote/registry de
 exemplo da Tarefa 4 + cliente do registro da Tarefa 5 + instalador em etapas da
-Tarefa 6).
+Tarefa 6 + protocolo próprio da Tarefa 7).
 Spec: `.kiro/specs/f0-5-modulos-atualizacao/`.
 
 ## 1. Objetivo e critérios
@@ -24,7 +24,7 @@ com assinatura obrigatória (Seções 4, 6, 20 e 21 do plano).
 | 5 | Atualização do app por `latest.json`: valida inteiro, não rebaixa, assinatura obrigatória, aceite | 3 casos de versão + assinatura inválida | pendente (Tarefa 8) |
 | 6 | `uploadUpdaterJson: false`; `latest.json` gerado sem segredos | — | pendente (Tarefa 8) |
 | 7 | Pendências "a conferir" da Seção 20 (release-please, imutabilidade, assinatura do atualizador) | com resultado | pendente (Tarefa 9) |
-| 8 | Módulo carrega sem reiniciar | — | pendente (Tarefa 7) |
+| 8 | Módulo carrega sem reiniciar | — | parcial — protocolo + loader `import()` prontos, serviço/resolução testados (T7); round-trip no WebView2 vivo = T10 |
 
 ## 2. Tarefa 1 — Escolha e registro do esquema de assinatura e das crates — CONCLUÍDA
 
@@ -327,3 +327,39 @@ Monta variantes do registro assinadas com a seed de módulos; exercita os 5 caso
 - O instalado é somente leitura; `remove_dir_all_rw` limpa o bit antes de apagar
   (necessário no Windows). Isso é gestão dos nossos próprios arquivos, não uma
   política de segurança de conteúdo de terceiros.
+
+## 8. Tarefa 7 — Servir o módulo por protocolo próprio + carregar sem reiniciar — CONCLUÍDA
+
+### Implementação
+- `src-tauri/src/protocol.rs`: esquema **`plotfast-module`**. `resolve_path`
+  mapeia o pedido `/<id>/<arquivo>` para `<data>/modules/<id>/active/<arquivo>`,
+  **confinado à `active/`** (recusa `..`/raiz/prefixo e id com separador — função
+  pura, testável). `content_type` por extensão (js/css/json/wasm/html).
+- `lib.rs`: `register_uri_scheme_protocol(SCHEME, …)` serve os bytes da `active/`
+  com `Content-Type` e `Access-Control-Allow-Origin: *`; caminho inseguro ou
+  inexistente → **404** (nunca serve fora da `active/`). Comando `module_url(id,
+  file)` devolve a URL por plataforma (Windows `http://plotfast-module.localhost/…`;
+  macOS/Linux `plotfast-module://localhost/…`).
+- Front: `src/moduleLoader.ts` faz `import()` dinâmico da URL e chama
+  `activate(ctx)` (SDK mínimo: `registerCommand`, `info`); `App.tsx` ganhou o
+  botão "carregar sem reiniciar" (instala → carrega → roda `hello`, sem recarregar
+  a janela).
+- API conferida no Context7 (`/tauri-apps/tauri`): `register_uri_scheme_protocol`
+  (handler `Request`→`Response`), origem por plataforma, `convertFileSrc`.
+
+### Verificado (rodei)
+- `cargo test` **12/12** — `protocol.rs` 4/4: confinamento à `active/`, rejeição
+  de path traversal, content-type, e **served_bytes_match_installed_file** (o
+  caminho resolvido aponta para o arquivo real da `active/` e lê o conteúdo certo —
+  o que o handler entrega ao webview).
+- `pnpm run build` (tsc+vite) exit 0 (loader + import dinâmico com `@vite-ignore`).
+- `cargo build` 0 avisos; clippy limpo (resolvi "doc list item without indentation");
+  `cargo fmt --check` exit 0; `cargo deny … check` ok (sem crate nova).
+
+### Escape do gate (registrado)
+O **mecanismo** (registro do protocolo, serviço confinado à `active/`,
+`import()`+`activate`+`hello` no front) está implementado, e o **serviço/resolução**
+é verificado por teste. O round-trip **vivo** do `import()` no WebView2 (carregar e
+executar `hello` na janela real) é exercitado no **autobench da Tarefa 10**
+(medição na janela), pois precisa de sessão GUI. Decisão: não duplicar o autobench
+aqui; a Tarefa 10 cobre a janela real. Só Windows; macOS/Linux = Tarefas 10/11.

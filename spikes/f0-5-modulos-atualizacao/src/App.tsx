@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { PlotFastHost, type ModuleEntry, type AppUpdateInfo } from "./moduleHost";
+import { loadModule } from "./moduleLoader";
 
-// UI mínima do Spike F0-5: exercita a ponte PlotFastHost. Nesta Tarefa 2 os
-// comandos de módulo/atualização ainda são stubs no núcleo (retornam erro
-// "unimplemented"); a UI só prova que a ponte alcança o Rust e que o contrato
-// de tipos compila. O fluxo real entra nas Tarefas 5–8.
+// UI mínima do Spike F0-5: exercita a ponte PlotFastHost. list/install/revert e
+// o carregamento do módulo pelo protocolo próprio (Tarefas 5–7) são reais; a
+// atualização do app (check/apply) ainda é stub até a Tarefa 8.
 
 type Status = { kind: "idle" | "ok" | "err"; text: string };
 
@@ -13,6 +13,7 @@ function App() {
   const [modules, setModules] = useState<ModuleEntry[]>([]);
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "idle", text: "" });
+  const [moduleLog, setModuleLog] = useState<string>("");
 
   // Testa a ponte ao abrir, como no F0-3/F0-4.
   useEffect(() => {
@@ -28,8 +29,25 @@ function App() {
       onOk(v);
       setStatus({ kind: "ok", text: `${label}: ok` });
     } catch (e) {
-      // Os stubs retornam "unimplemented" nesta tarefa — esperado.
       setStatus({ kind: "err", text: `${label}: ${String(e)}` });
+    }
+  }
+
+  // Tarefa 7: instala o módulo, carrega o código pelo protocolo próprio e roda
+  // o comando "hello" — tudo SEM reiniciar o app.
+  async function installLoadRun(id: string) {
+    setStatus({ kind: "idle", text: "instalar + carregar + hello…" });
+    setModuleLog("");
+    try {
+      await PlotFastHost.installModule(id);
+      const loaded = await loadModule(id);
+      const hello = loaded.commands.get("plotfast.spike.hello");
+      if (!hello) throw new Error('comando "hello" não registrado pelo módulo');
+      hello(); // dispara ctx.info("hello")
+      setModuleLog(loaded.logs.join("\n") || "(sem log)");
+      setStatus({ kind: "ok", text: "módulo carregado e hello executado SEM reiniciar" });
+    } catch (e) {
+      setStatus({ kind: "err", text: `carregar módulo: ${String(e)}` });
     }
   }
 
@@ -74,9 +92,17 @@ function App() {
                 >
                   reverter
                 </button>
+                <button className="link" onClick={() => installLoadRun(m.id)}>
+                  carregar sem reiniciar
+                </button>
               </li>
             ))}
           </ul>
+        )}
+        {moduleLog && (
+          <p>
+            log do módulo: <strong className="mono">{moduleLog}</strong>
+          </p>
         )}
       </section>
 

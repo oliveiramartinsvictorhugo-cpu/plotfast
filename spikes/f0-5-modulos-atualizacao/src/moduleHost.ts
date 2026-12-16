@@ -94,6 +94,15 @@ export const PlotFastHost = {
   },
 
   /**
+   * URL do protocolo próprio (`plotfast-module://…` / `http://plotfast-module.localhost/…`)
+   * para um arquivo do módulo instalado. O webview faz `import()` dessa URL e
+   * carrega o código **sem reiniciar** o app (Tarefa 7).
+   */
+  moduleUrl(id: string, file: string): Promise<string> {
+    return invoke<string>("module_url", { id, file });
+  },
+
+  /**
    * Verifica a atualização do app pelo `latest.json` (endpoints [domínio, Pages]),
    * validando o arquivo inteiro e a assinatura obrigatória; o comparador não
    * rebaixa. Devolve o que mostrar ao usuário antes de instalar (Tarefa 8).
