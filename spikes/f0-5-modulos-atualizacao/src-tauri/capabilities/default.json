@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Capacidades mínimas do Spike F0-5. `core:default` + `updater:default` (check/download/install do app). A rede do fluxo de módulos (baixar registry.json e assets) é feita pelo núcleo Rust via `ureq`, que não passa por capability do webview; por isso NÃO há permissão `http:` ampla aqui — o webview não fala com a rede diretamente. O atualizador do Tauri contata apenas os `endpoints` configurados em tauri.conf.json (domínio + Pages).",
+  "windows": ["main"],
+  "permissions": ["core:default", "updater:default"]
+}

@@ -1,0 +1,34 @@
+# Dependências e builds do spike isolado
+node_modules/
+dist/
+target/
+*.tsbuildinfo
+.vite/
+
+# Chaves de assinatura de TESTE — NUNCA versionar (AGENTS.md §5; Seção 21).
+# As privadas moram FORA do repo (~/.plotfast-spike-f0-5-keys/); estes padrões
+# são defesa extra caso alguma caia aqui. As PÚBLICAS embutidas ficam no código
+# (src-tauri/src/keys.rs e tauri.conf.json), não em arquivos .pub soltos.
+*.key
+*.pub
+*.sec
+*.seed
+*.seed.b64
+*.p8
+*.p12
+keys/
+minisign*.key
+minisign*.pub
+
+# Pacotes, índices e assets gerados (artefatos de distribuição, não versionar).
+*.plotfast-module
+registry.json
+registry.json.sig
+latest*.json
+*.sig
+assets/
+quarantine/
+modules/
+
+# Saídas de benchmark pela ponte (artefato).
+bench/

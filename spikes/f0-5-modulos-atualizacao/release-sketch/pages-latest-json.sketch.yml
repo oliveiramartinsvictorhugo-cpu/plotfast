@@ -1,0 +1,55 @@
+# Spike F0-5 — RASCUNHO de workflow para o REPOSITÓRIO DESCARTÁVEL de teste.
+# NÃO é um workflow de produção e NÃO deve entrar em .github/ do repo principal.
+# Demonstra o passo final do pipeline (Seção 20/21): gerar o latest.json no job
+# do Pages, SEM segredos, a partir dos assets já publicados na release.
+#
+# Pré-condições (passos anteriores do job de release, fora deste rascunho):
+#  - tauri-action roda com `uploadUpdaterJson: false` (o latest.json NÃO vai na
+#    release; mora no Pages — Seção 20).
+#  - os instaladores e seus `.sig` já foram assinados (chave do atualizador, no
+#    ambiente `release`) e publicados como assets da release `app-vX.Y.Z`.
+#
+# Este job NÃO acessa a chave privada: só baixa os assets (url) e os `.sig`.
+
+name: pages-latest-json (sketch)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "versão da release (X.Y.Z)"
+        required: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  latest-json:
+    runs-on: ubuntu-22.04
+    environment: pages   # aprovação do ambiente `pages` (Seção 20)
+    steps:
+      - uses: actions/checkout@v4
+
+      # Baixa SÓ os assets da release já publicada (sem segredos).
+      - name: Baixar assets da release
+        run: |
+          mkdir -p release
+          gh release download "app-v${{ inputs.version }}" \
+            --repo "$GITHUB_REPOSITORY" --dir release --pattern '*'
+        env:
+          GH_TOKEN: ${{ github.token }}   # token de leitura; não é segredo de assinatura
+
+      # Gera o latest.json por idioma lendo url + .sig (equivalente ao
+      # make_latest_json do spike). Nenhuma chave privada é usada.
+      - name: Gerar latest.json (sem segredos)
+        run: |
+          BASE="https://${{ github.repository_owner }}.github.io/${GITHUB_REPOSITORY#*/}/assets"
+          ./tools/make-latest-json release public "${{ inputs.version }}" "$BASE"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+      - uses: actions/deploy-pages@v4

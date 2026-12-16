@@ -31,6 +31,60 @@ BSD ou Zlib (permissivas já em `deny.toml`). A conformidade foi verificada por
 `advisories ok, bans ok, licenses ok, sources ok` — ver
 `docs/spikes/F0-4-sqlite-200mb.md` §Tarefa 1.
 
+### Spike F0-5 — fluxo de módulos e atualização
+
+Crates escolhidas na Tarefa 1 do Spike 5 (`.kiro/specs/f0-5-modulos-atualizacao/`)
+para o caminho de **distribuição e confiança**: baixar o `registry.json`/asset,
+conferir **SHA-256 e assinatura** do `.plotfast-module`, descompactar o ZIP e
+conferir a **assinatura do atualizador** (`latest.json`). Verificadas numa crate
+isolada **sem Tauri** (`spikes/f0-5-modulos-atualizacao/verify-deps/`), como no
+F0-4 Tarefa 1, para checar o grafo próprio antes do scaffold (Tarefa 2).
+
+| Crate | Versão | Licença SPDX | Em `deny.toml` `allow`? | Uso |
+| --- | --- | --- | --- | --- |
+| `ureq` | 3.6 | MIT OR Apache-2.0 | sim | cliente HTTP bloqueante; só JSON estático + download de asset, **sem API do GitHub** (Seção 6 item 4) |
+| `zip` | 9.9 | MIT | sim | descompactar o `.plotfast-module` (entrada **não confiável**); ramo 9 corrige as RUSTSEC do 2.x |
+| `minisign-verify` | 0.3 | MIT | sim | **verificar** a assinatura do atualizador (esquema minisign do Tauri, Seção 21); Ed25519 em Rust puro |
+| `ed25519-compact` | 2.6 | MIT | sim | assinar/verificar a **assinatura de módulos** (chave separada da do atualizador); mesma base Ed25519 do minisign |
+| `sha2` | 0.11 | MIT OR Apache-2.0 | sim | SHA-256 do pacote vs. `registry.json` (Seção 6 item 5) |
+| `hex` | 0.4 | MIT OR Apache-2.0 | sim | codificar/decodificar hashes nos índices |
+| `base64` | 0.22 | MIT OR Apache-2.0 | sim | codificar chaves/assinaturas nos índices |
+| `serde` / `serde_json` | 1 | MIT OR Apache-2.0 | sim | `manifest.json`, `registry.json`, `latest.json` |
+
+O grafo resolvido tem **128 crates** (sem a raiz), todas sob licenças já na
+allow-list de `deny.toml` (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0,
+CC0-1.0/MIT-0, e expressões `OR` que incluem um arm permitido). `cargo deny check`
+passa limpo: **`advisories ok, bans ok, licenses ok, sources ok`** (exit 0) —
+ver `docs/spikes/F0-5-modulos-atualizacao.md` §Tarefa 1.
+
+**Decisões de seleção que o `cargo deny` forçou (Tarefa 1):**
+- **`zip` 2.x → 9.x.** O ramo 2.x tem seis RUSTSEC (RUSTSEC-2026-0367/0368/0369/0429/0545/0548:
+  symlink escape para fora do destino, preservação de bits SUID/SGID, `abort()`
+  por `uncompressed_size` declarado, divergência entre header local e diretório
+  central). Como o `.plotfast-module` é entrada **não confiável**, o ramo 9
+  (correções incluídas) é obrigatório. Sem a feature `aes-crypto` (não usamos ZIP
+  cifrado). Na extração ainda cabe habilitar `enforce_header_consistency` na
+  implementação (design.md §4) — a conferir na Tarefa 6.
+- **Assinatura de módulos por `ed25519-compact`, não `ed25519-dalek`.** O
+  `ed25519-dalek` arrasta `curve25519-dalek` 4.1.3, com a RUSTSEC-2026-0620
+  (bug aritmético do backend **AVX-512**). Não nos afeta no build estável/não-AVX-512,
+  mas o `cargo deny` reprova de qualquer modo. Trocar para `ed25519-compact`
+  (Rust puro, a mesma base que o `minisign-verify` usa) remove `curve25519-dalek`
+  do grafo e mantém uma única implementação de Ed25519.
+- **TLS do `ureq` por `native-tls-no-default`.** A feature `rustls` (padrão) e a
+  `native-tls` simples puxam `webpki-roots`/`webpki-root-certs`, que são
+  **CDLA-Permissive-2.0** — licença permissiva, mas **fora** da allow-list; entrar
+  exigiria ADR (Seção 20). A variante `native-tls-no-default` usa o TLS e os
+  **certificados raiz do SO** (SChannel/Secure Transport/OpenSSL), sem esse bundle,
+  o que também é o que a TI de laboratório espera (Seção 21). Decisão: **não** abrir
+  ADR para CDLA-2.0 nesta tarefa; se a Fase 1 preferir `rustls`, a adição de
+  CDLA-2.0 à allow-list vira um ADR próprio.
+
+> **Chaves de assinatura:** as chaves do atualizador e de módulos (ativa + reserva)
+> são de **teste**, geradas na Tarefa 3, **nunca** versionadas (ver
+> `spikes/f0-5-modulos-atualizacao/.gitignore`) e **nunca** iguais às de produção
+> (AGENTS.md §5; Seção 21).
+
 ### Dependências MPL-2.0 (transitivas, não modificadas) — ADR-0004
 
 A stack de webview do Tauri 2 arrasta crates **MPL-2.0** por dependência

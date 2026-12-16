@@ -1,0 +1,50 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "PlotFast Spike F0-5",
+  "version": "0.0.0",
+  "identifier": "app.plotfast.spike.f0-5",
+  "build": {
+    "beforeDevCommand": "pnpm run dev",
+    "beforeBuildCommand": "pnpm run build",
+    "devUrl": "http://localhost:5175",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "PlotFast — Spike F0-5 (módulos e atualização)",
+        "width": 900,
+        "height": 640,
+        "resizable": true,
+        "additionalBrowserArgs": "--disable-http-cache --disk-cache-size=1 --disable-application-cache"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://plotfast.example/updates/stable/pt-BR/latest.json",
+        "https://plotfast-test.github.io/updates/stable/pt-BR/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQwNjUwOERFNUUwODdCNDQKUldSRWV3aGUzZ2hsUUFERE92cHVSMjZjcXpiTm9qNWdtamNmM2NGbXdrd3c4WmJuRDdESVJManEK",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "createUpdaterArtifacts": true,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}

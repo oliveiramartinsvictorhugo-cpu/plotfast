@@ -1,0 +1,56 @@
+[package]
+name = "plotfast-spike-f0-5-verify-deps"
+version = "0.0.0"
+description = "Spike 5 (F0-5): crate isolada de verificação das crates escolhidas (HTTP, ZIP, assinatura). Sem Tauri — valida compilação e cargo-deny do grafo de distribuição/confiança antes do scaffold (Tarefa 2)."
+authors = ["PlotFast"]
+edition = "2021"
+rust-version = "1.77.2"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+# --- Cliente HTTP: só JSON estático + download de asset, SEM API do GitHub ---
+# (Seção 6, item 4: "apenas JSON estático e URLs de asset"). ureq 3 é bloqueante.
+# TLS por `native-tls-no-default`: usa o TLS do SO (SChannel no Windows, Secure
+# Transport no macOS, OpenSSL no Linux) e os CERTIFICADOS RAIZ DO SO, sem puxar
+# `webpki-root-certs`/`webpki-roots` (CDLA-Permissive-2.0), que ficam fora da
+# allow-list de licenças e exigiriam ADR para entrar. A feature `native-tls`
+# simples re-adicionaria esse bundle (`native-tls-webpki-roots`); por isso a
+# variante `-no-default`. Confiar no trust store do SO é também o que a TI de
+# laboratório espera (Seção 21, "Instituições e laboratórios").
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default", "json"] }
+
+# --- Descompactar o pacote .plotfast-module (ZIP) em pasta temporária ---
+# (design.md §4, etapa 4). `zip` 9: as RUSTSEC do ramo 2.x (symlink escape,
+# SUID/SGID, abort por tamanho declarado, divergência de header) foram corrigidas
+# em 9.0.0 — obrigatório aqui porque o pacote é entrada NÃO confiável. Sem
+# features de criptografia AES (não usamos ZIP cifrado); só deflate.
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+# --- Assinatura do atualizador: esquema minisign do Tauri (Seção 21) ---
+# minisign-verify 0.3 só VERIFICA (o app nunca assina em produção). Usa Ed25519
+# em Rust puro (via ed25519-compact), NÃO `curve25519-dalek` — evita a RUSTSEC
+# do backend AVX-512 e mantém uma única implementação de Ed25519 no grafo.
+minisign-verify = "0.3"
+
+# --- Assinatura de módulos (código nosso): Ed25519 destacada ---
+# (design.md §1/§2). Mesma primitiva Ed25519 do minisign, pela MESMA crate base
+# (`ed25519-compact`), mantendo a chave de módulos SEPARADA da do atualizador
+# mas sem adicionar outra implementação de curva ao grafo.
+ed25519-compact = { version = "2", default-features = false, features = ["std", "random"] }
+
+# --- Hash de integridade (SHA-256 do pacote vs. registry.json) ---
+# (Seção 6, item 5). Já usado no F0-4; MIT OR Apache-2.0.
+sha2 = "0.11"
+
+# --- Codificação de hashes/chaves/assinaturas em texto nos índices ---
+hex = "0.4"
+base64 = "0.22"
+
+# --- JSON do registry.json / manifest.json / latest.json ---
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lib]
+name = "plotfast_spike_f0_5_verify_deps"
+path = "src/lib.rs"
