@@ -1,4 +1,4 @@
-import type { PlotFastHost, PngExportHost, SetFigureSpecCommand, ProjectHandle, HistoryState } from "@plotfast/core";
+import { applyDatasetCellEditsToChunk, decodeDatasetChunk, type MeasurementNode, type PlotFastHost, type PngExportHost, type SetFigureSpecCommand, type ProjectHandle, type HistoryState } from "@plotfast/core";
 import {
   FigureController,
   buildScene,
@@ -51,12 +51,77 @@ export const SYNTHETIC_DRX_FIGURE: FigureSpec = {
   }],
 };
 
-const resolver = {
-  resolve(datasetId: string) {
-    if (datasetId !== DEMO_DATASET_ID) return undefined;
-    return { revision: "demo-v1", columns: { twoTheta: x, counts: y } };
-  },
-};
+type Resolver = { resolve(datasetId: string): { revision: string | number; columns: Record<string, Float64Array> } | undefined };
+
+function emptyResolver(): Resolver { return { resolve: (datasetId) => datasetId === DEMO_DATASET_ID ? { revision: "demo-v1", columns: { twoTheta: x, counts: y } } : undefined }; }
+
+function figureIdFor(datasetId: string): string { return `figure-${datasetId.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 80)}`; }
+
+function extent(values: ArrayLike<number>): [number, number] {
+  let min = Infinity, max = -Infinity;
+  for (let index = 0; index < values.length; index++) { const value = values[index]!; if (Number.isFinite(value)) { min = Math.min(min, value); max = Math.max(max, value); } }
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return [0, 1];
+  if (min === max) { const delta = Math.max(Math.abs(min) * 0.05, 1); return [min - delta, max + delta]; }
+  const padding = (max - min) * 0.025;
+  return [min - padding, max + padding];
+}
+
+async function resolveProjectData(host: PlotFastHost, handle: ProjectHandle): Promise<{ resolver: Resolver; spec: FigureSpec }> {
+  const tree = await host.projectTree(handle);
+  const measurements: MeasurementNode[] = [...tree.samples.flatMap((sample) => sample.measurements), ...tree.looseMeasurements];
+  const datasets = measurements.filter((item) => item.datasetId && item.columns?.some((column) => column.dataType === "numeric"));
+  const resolved = new Map<string, { revision: string | number; columns: Record<string, Float64Array> }>();
+  const panels: FigureSpec["panels"] = [];
+  let seriesNumber = 0;
+  for (const [datasetIndex, measurement] of datasets.entries()) {
+    const datasetId = measurement.datasetId!;
+    const columns = measurement.columns!;
+    const numbers = columns.map((column, index) => ({ column, index })).filter(({ column }) => column.dataType === "numeric");
+    if (numbers.length < 2) continue;
+    const counts = await host.datasetChunkRowCounts(handle, datasetId);
+    const edits = await host.datasetCellEdits(handle, datasetId);
+    const values = new Map(columns.map((column) => [column.id, [] as number[]]));
+    for (const [chunkIndex, _count] of counts.entries()) {
+      const raw = await host.readChunk(handle, datasetId, chunkIndex);
+      const buffer = applyDatasetCellEditsToChunk(raw, columns, edits, chunkIndex);
+      const decoded = decodeDatasetChunk(buffer, columns);
+      for (const { column, index } of numbers) {
+        const target = values.get(column.id)!;
+        for (let row = 0; row < decoded.rowCount; row++) {
+          const cell = decoded.columns[index]?.[row] ?? null;
+          target.push(cell === null || cell.trim() === "" || !Number.isFinite(Number(cell)) ? Number.NaN : Number(cell));
+        }
+      }
+      for (let row = 0; row < decoded.rowCount; row++) {
+        const excluded = edits.some((edit) => edit.chunkIndex === chunkIndex && edit.rowIndex === row && edit.columnId === "__included__" && edit.to === "false");
+        if (excluded) for (const { column } of numbers) values.get(column.id)![values.get(column.id)!.length - decoded.rowCount + row] = Number.NaN;
+      }
+    }
+    const resolvedColumns = Object.fromEntries(numbers.map(({ column }) => [column.id, Float64Array.from(values.get(column.id)!)]));
+    resolved.set(datasetId, { revision: measurement.datasetRevision ?? 0, columns: resolvedColumns });
+    const xColumn = numbers.find(({ column }) => column.role === "x")?.column ?? numbers[0]!.column;
+    const yColumns = numbers.filter(({ column }) => column.role === "y").map(({ column }) => column);
+    const xErrorColumn = numbers.find(({ column }) => column.role === "xError")?.column;
+    const yErrorColumn = numbers.find(({ column }) => column.role === "yError")?.column;
+    const zColumn = numbers.find(({ column }) => column.role === "z")?.column;
+    const ys = yColumns.length ? yColumns : numbers.filter(({ column }) => column.id !== xColumn.id).slice(0, 1).map(({ column }) => column);
+    const xValues = resolvedColumns[xColumn.id]!;
+    const series = ys.map((yColumn) => {
+      const item = { id: `series-${++seriesNumber}`, datasetId, xColumn: xColumn.id, yColumn: yColumn.id, kind: "line" as const,
+        ...(xErrorColumn ? { xErrorColumn: xErrorColumn.id } : {}), ...(yErrorColumn ? { yErrorColumn: yErrorColumn.id } : {}), ...(zColumn ? { zColumn: zColumn.id } : {}),
+        color: ["#244d73", "#d55e00", "#009e73", "#cc79a7", "#0072b2"][seriesNumber % 5]!, lineWidth: 1.5, visible: true };
+      return item;
+    });
+    if (series.length === 0) continue;
+    const yDomains = ys.map((column) => extent(resolvedColumns[column.id]!));
+    const yDomain: [number, number] = [Math.min(...yDomains.map((domain) => domain[0])), Math.max(...yDomains.map((domain) => domain[1]))];
+    panels.push({ id: `panel-${datasetIndex}`, xAxis: { id: `x-${datasetIndex}`, scale: "linear", domain: extent(xValues), autoDomain: true, label: `${xColumn.nameLong || xColumn.nameShort}${xColumn.unit ? ` (${xColumn.unit})` : ""}` },
+      yAxis: { id: `y-${datasetIndex}`, scale: "linear", domain: yDomain, autoDomain: true, label: ys.map((column) => `${column.nameLong || column.nameShort}${column.unit ? ` (${column.unit})` : ""}`).join(", ") }, series });
+  }
+  if (panels.length === 0) return { resolver: emptyResolver(), spec: SYNTHETIC_DRX_FIGURE };
+  const figureId = figureIdFor(panels[0]!.series[0]!.datasetId);
+  return { resolver: { resolve: (id) => resolved.get(id) }, spec: { schemaVersion: 1, figureId, preset: "custom", page: { width: 180, height: 120, unit: "mm" }, typography: { family: "Arimo", fontSize: 9 }, panels, insets: [], objects: [] } };
+}
 
 export class DesktopFigureAdapter {
   readonly controller: FigureController;
@@ -68,9 +133,11 @@ export class DesktopFigureAdapter {
     private readonly handle: ProjectHandle,
     fonts: ArimoFontSet,
     persistedJson: string | null,
+    private readonly resolver: Resolver,
+    initialSpec: FigureSpec,
   ) {
     this.fonts = fonts;
-    this.controller = new FigureController(SYNTHETIC_DRX_FIGURE, {
+    this.controller = new FigureController(initialSpec, {
       commit: async (command: SetFigureSpecCommand) => {
         await host.applyCommand(handle, command);
       },
@@ -81,15 +148,17 @@ export class DesktopFigureAdapter {
   }
 
   static async open(host: PlotFastHost & PngExportHost, handle: ProjectHandle): Promise<DesktopFigureAdapter> {
-    const [fonts, stored] = await Promise.all([
+    const [fonts, data] = await Promise.all([
       loadArimoFontSet(),
-      host.figureSpec(handle, SYNTHETIC_DRX_FIGURE.figureId),
+      resolveProjectData(host, handle),
     ]);
-    return new DesktopFigureAdapter(host, handle, fonts, stored);
+    const stored = await host.figureSpec(handle, data.spec.figureId);
+    return new DesktopFigureAdapter(host, handle, fonts, stored, data.resolver, data.spec);
   }
 
-  buildScene(viewport: FigureViewport): SceneModel {
-    return buildScene(this.controller.snapshot().spec, resolver, viewport);
+  buildScene(viewport: FigureViewport, showBreaks = true): SceneModel {
+    const spec = this.controller.snapshot().spec;
+    return buildScene(spec, this.resolver, showBreaks ? viewport : { ...viewport, showBreaks: Object.fromEntries(spec.panels.flatMap((panel) => [panel.xAxis, panel.yAxis]).map((axis) => [axis.id, false])) });
   }
 
   renderOverlay(scene: SceneModel): string {

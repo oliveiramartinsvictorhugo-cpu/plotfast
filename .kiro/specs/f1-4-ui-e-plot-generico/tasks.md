@@ -71,18 +71,20 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
 - [x] Testar valores finitos/vazios/erro/máscara e limites de amostra sem
   declarar significância nem remover outlier.
 
-## [ ] 7. Figura genérica, hotbar e Inspetor (R7, R9)
+## [x] 7. Figura genérica, hotbar e Inspetor (R7, R9)
 
-- [ ] Trocar resolver sintético pelo resolver de dataset, criando/remontando
+- [x] Trocar resolver sintético pelo resolver de dataset, criando/remontando
   `FigureSpec` com designações da tabela e `packages/figures` SceneModel.
-- [ ] Montar hotbar default à esquerda e implementar mostrar/ocultar, ordenar,
+- [x] Montar hotbar default à esquerda e implementar mostrar/ocultar, ordenar,
   mover, atalhos, restaurar padrão e armazenar preferências fora do projeto.
-- [ ] Implementar alternância `Sem quebra` como estado apenas visual; provar
+- [x] Implementar alternância `Sem quebra` como estado apenas visual; provar
   que `FigureSpec`, dados, hash de análises e histórico permanecem iguais.
-- [ ] Criar Inspetor contextual, lista `Objetos`, seleção/visibilidade e edição
+- [x] Criar Inspetor contextual, lista `Objetos`, seleção/visibilidade e edição
   de propriedades via `FigureController` e comandos reversíveis.
-- [ ] Conectar oito famílias de gráfico acordadas; desenhar por
-  `packages/figures` e testar Canvas/SVG, mapeamento de colunas e preflight.
+- [x] Conectar as oito famílias acordadas: linha/dispersão; degraus/área; barras;
+  barras de erro; histogramas 1D/2D; box/violino; heatmap/contorno/imagem; e
+  Q–Q/resíduos. Renderizar em Canvas/SVG e cobrir designações, preflight e
+  mapeamentos das colunas X/Y/erro/Z com testes.
 
 ## [ ] 8. Executor e painel de ajuste (R8, R9)
 

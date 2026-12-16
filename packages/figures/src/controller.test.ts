@@ -77,4 +77,25 @@ describe("FigureController", () => {
       ["pointer", "text", "arrow", "line", "rectangle", "axis-break"].includes(id));
     expect(new Set(activeShortcuts.map((tool) => tool.shortcut.toLowerCase())).size).toBe(activeShortcuts.length);
   });
+
+  it("updates annotation properties and visibility through reversible figure commands", async () => {
+    const controller = new FigureController(fixture, memoryPort());
+    const id = await controller.addText("Nota");
+    await controller.updateObject(id, { text: "Pico", fontSize: 14 });
+    await controller.setObjectVisible(id, false);
+    expect(controller.snapshot().spec.objects[0]).toMatchObject({ text: "Pico", fontSize: 14, visible: false });
+    expect(await controller.undo()).toBe(true);
+    expect(controller.snapshot().spec.objects[0]?.visible).toBeUndefined();
+    expect(await controller.redo()).toBe(true);
+    expect(controller.snapshot().spec.objects[0]).toMatchObject({ visible: false });
+  });
+
+  it("persists series kind changes through the figure history", async () => {
+    const spec = { ...fixture, panels: [{ ...fixture.panels[0]!, series: [{ id: "s1", datasetId: "d1", xColumn: "x", yColumn: "y", kind: "line" as const, color: "#000000", lineWidth: 1, visible: true }] }] };
+    const controller = new FigureController(spec, memoryPort());
+    await controller.setSeriesKind("s1", "scatter");
+    expect(controller.snapshot().spec.panels[0]!.series[0]!.kind).toBe("scatter");
+    expect(await controller.undo()).toBe(true);
+    expect(controller.snapshot().spec.panels[0]!.series[0]!.kind).toBe("line");
+  });
 });

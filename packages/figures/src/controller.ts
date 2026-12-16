@@ -86,6 +86,26 @@ export class FigureController {
     this.selectObject(object.id);
   }
 
+  async updateObject(objectId: string, changes: Readonly<Record<string, string | number | boolean>>): Promise<void> {
+    const draft = this.copySpec();
+    const object = draft.objects.find((entry) => entry.id === objectId);
+    if (!object) throw new Error("Objeto inexistente na FigureSpec: " + objectId);
+    Object.assign(object, changes);
+    await this.commit(draft);
+  }
+
+  async setObjectVisible(objectId: string, visible: boolean): Promise<void> {
+    await this.updateObject(objectId, { visible });
+  }
+
+  async setSeriesKind(seriesId: string, kind: FigureSpec["panels"][number]["series"][number]["kind"]): Promise<void> {
+    const draft = this.copySpec();
+    const panel = draft.panels.find((entry) => entry.series.some((series) => series.id === seriesId));
+    if (!panel) throw new Error("Série inexistente na FigureSpec: " + seriesId);
+    for (const series of panel.series) series.kind = kind;
+    await this.commit(draft);
+  }
+
   async addText(text = "Texto"): Promise<string> {
     let id: string;
     do { id = "annotation-" + this.nextObjectId++; }

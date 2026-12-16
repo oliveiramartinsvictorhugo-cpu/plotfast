@@ -1,8 +1,9 @@
-import { INITIAL_FIGURE_TOOLS, type FigureToolId } from "@plotfast/figures";
+import { INITIAL_FIGURE_TOOLS, type FigureToolId, type SeriesSpec } from "@plotfast/figures";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DesktopFigureAdapter } from "./figure-adapter.js";
 import type { HistoryState } from "@plotfast/core";
 import {
+  DEFAULT_HOTBAR_PREFERENCES,
   readHotbarPreferences,
   writeHotbarPreferences,
   type HotbarPreferences,
@@ -30,11 +31,14 @@ export function FigureEditor({ adapter, onHistoryChange }: {
   const [preferences, setPreferences] = useState<HotbarPreferences>(() => readHotbarPreferences(preferenceStorage()));
   const [activeTool, setActiveTool] = useState<FigureToolId>("pointer");
   const [customizing, setCustomizing] = useState(false);
+  const [showMoreTools, setShowMoreTools] = useState(false);
+  const [showBreaks, setShowBreaks] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [exportPreview, setExportPreview] = useState<string | null>(null);
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
-  const scene = useMemo(() => adapter.buildScene(viewport), [adapter, viewport, snapshot.spec]);
+  const scene = useMemo(() => adapter.buildScene(viewport, showBreaks), [adapter, viewport, snapshot.spec, showBreaks]);
   const overlay = useMemo(() => adapter.renderOverlay(scene), [adapter, scene]);
+  const selectedObject = snapshot.spec.objects.find((object) => object.id === snapshot.selectedObjectId);
 
   useEffect(() => adapter.controller.subscribe(setSnapshot), [adapter]);
   useEffect(() => { void refreshHistory().catch(() => undefined); }, [adapter]);
@@ -77,7 +81,7 @@ export function FigureEditor({ adapter, onHistoryChange }: {
       else if (id === "arrow") await adapter.addArrow();
       else if (id === "line") await adapter.addLine();
       else if (id === "rectangle") await adapter.addRectangle();
-      else if (id === "axis-break") await adapter.toggleDemoBreak();
+      else if (id === "axis-break") setShowBreaks((value) => !value);
       await refreshHistory();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -115,6 +119,20 @@ export function FigureEditor({ adapter, onHistoryChange }: {
     try { writeHotbarPreferences(window.localStorage, next); } catch { /* Preferences remain in the current view. */ }
   }
 
+  function reorderTool(id: FigureToolId, offset: -1 | 1): void {
+    const index = preferences.toolIds.indexOf(id), nextIndex = index + offset;
+    if (index < 0 || nextIndex < 0 || nextIndex >= preferences.toolIds.length) return;
+    const toolIds = [...preferences.toolIds];
+    [toolIds[index], toolIds[nextIndex]] = [toolIds[nextIndex]!, toolIds[index]!];
+    updatePreferences({ toolIds });
+  }
+
+  async function editSelectedObject(changes: Readonly<Record<string, string | number | boolean>>): Promise<void> {
+    if (snapshot.selectedObjectId === null) return;
+    try { await adapter.controller.updateObject(snapshot.selectedObjectId, changes); await refreshHistory(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+  }
+
   function onStageKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest(".axis-break[role='button']") && (event.key === "Enter" || event.key === " ")) {
@@ -125,7 +143,7 @@ export function FigureEditor({ adapter, onHistoryChange }: {
     const normalized = event.key.toLowerCase();
     const numericIndex = "1234567890".indexOf(event.key);
     const numericTool = numericIndex >= 0 ? preferences.toolIds[numericIndex] : undefined;
-    const shortcutTool = INITIAL_FIGURE_TOOLS.find((tool) => tool.shortcut.toLowerCase() === normalized)?.id;
+    const shortcutTool = INITIAL_FIGURE_TOOLS.find((tool) => (preferences.shortcuts[tool.id] ?? tool.shortcut).toLowerCase() === normalized)?.id;
     const tool = numericTool ?? shortcutTool;
     if (tool && preferences.toolIds.includes(tool)) {
       event.preventDefault();
@@ -147,6 +165,18 @@ export function FigureEditor({ adapter, onHistoryChange }: {
           <button type="button" onClick={() => void runHistory("redo")} disabled={!history.canRedo} aria-label="Refazer">↷</button>
           <button type="button" onClick={() => void exportFigure()}>Exportar PNG</button>
           <button type="button" onClick={() => setCustomizing((value) => !value)} aria-expanded={customizing}>Personalizar barra</button>
+          <button type="button" aria-pressed={showBreaks} onClick={() => setShowBreaks((value) => !value)}>Sem quebra</button>
+          <button type="button" aria-pressed={preferences.showHotbar} onClick={() => updatePreferences({ showHotbar: !preferences.showHotbar })}>{preferences.showHotbar ? "Ocultar barra" : "Mostrar barra"}</button>
+          {snapshot.spec.panels[0]?.series[0] && <label>Família <select value={snapshot.spec.panels[0].series[0].kind} onChange={(event) => void adapter.controller.setSeriesKind(snapshot.spec.panels[0]!.series[0]!.id, event.target.value as SeriesSpec["kind"]).then(refreshHistory).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))}>
+            <optgroup label="Linha e dispersão"><option value="line">Linha</option><option value="scatter">Dispersão</option></optgroup>
+            <optgroup label="Degraus e área"><option value="step">Degraus</option><option value="area">Área</option></optgroup>
+            <optgroup label="Barras"><option value="bar">Barras</option></optgroup>
+            <optgroup label="Barras de erro"><option value="errorBars">Barras de erro</option></optgroup>
+            <optgroup label="Histogramas"><option value="histogram">Histograma 1D</option><option value="histogram2d">Histograma 2D</option></optgroup>
+            <optgroup label="Distribuição"><option value="box">Box</option><option value="violin">Violino</option></optgroup>
+            <optgroup label="Imagem e superfície"><option value="heatmap">Mapa de calor</option><option value="contour">Contorno</option><option value="image">Imagem</option></optgroup>
+            <optgroup label="Diagnóstico"><option value="qq">Q–Q</option><option value="residual">Resíduos</option></optgroup>
+          </select></label>}
         </div>
       </header>
       {customizing && (
@@ -164,8 +194,12 @@ export function FigureEditor({ adapter, onHistoryChange }: {
                 })}
               />
               {tool.label}
+              <input aria-label={`Atalho de ${tool.label}`} maxLength={1} value={preferences.shortcuts[tool.id] ?? tool.shortcut} onChange={(event) => updatePreferences({ shortcuts: { ...preferences.shortcuts, [tool.id]: event.target.value.slice(-1) } })} />
+              <button type="button" aria-label={`Mover ${tool.label} para cima`} onClick={() => reorderTool(tool.id, -1)}>↑</button>
+              <button type="button" aria-label={`Mover ${tool.label} para baixo`} onClick={() => reorderTool(tool.id, 1)}>↓</button>
             </label>
           ))}
+          <button type="button" onClick={() => { setPreferences({ ...DEFAULT_HOTBAR_PREFERENCES }); writeHotbarPreferences(window.localStorage, DEFAULT_HOTBAR_PREFERENCES); }}>Restaurar padrão</button>
           <label>Posição
             <select value={preferences.position} onChange={(event) => updatePreferences({ position: event.target.value as HotbarPreferences["position"] })}>
               <option value="left">Esquerda</option><option value="right">Direita</option>
@@ -175,8 +209,8 @@ export function FigureEditor({ adapter, onHistoryChange }: {
         </fieldset>
       )}
       <div className={`figure-workspace hotbar-${preferences.position}`}>
-        <nav className="figure-hotbar" aria-label="Ferramentas do gráfico">
-          {preferences.toolIds.map((id) => {
+        {preferences.showHotbar && <nav className="figure-hotbar" aria-label="Ferramentas do gráfico">
+          {preferences.toolIds.slice(0, showMoreTools ? undefined : 6).map((id) => {
             const tool = INITIAL_FIGURE_TOOLS.find((entry) => entry.id === id);
             if (!tool) return null;
             const enabled = actionable.has(id);
@@ -187,7 +221,7 @@ export function FigureEditor({ adapter, onHistoryChange }: {
                 className={activeTool === id ? "active" : ""}
                 disabled={!enabled}
                 aria-pressed={activeTool === id}
-                title={`${tool.label} (${tool.shortcut})${enabled ? "" : " — disponível em etapa futura"}`}
+                title={`${tool.label} (${preferences.shortcuts[id] ?? tool.shortcut})${enabled ? "" : " — disponível em etapa futura"}`}
                 onClick={() => void invokeTool(id)}
               >
                 <span className="tool-glyph" aria-hidden="true">{id === "axis-break" ? "⋈" : id === "pointer" ? "↖" : id === "text" ? "T" : id === "arrow" ? "➤" : id === "line" ? "╱" : id === "rectangle" ? "▱" : tool.shortcut}</span>
@@ -195,14 +229,15 @@ export function FigureEditor({ adapter, onHistoryChange }: {
               </button>
             );
           })}
-        </nav>
+          {preferences.toolIds.length > 6 && <button type="button" onClick={() => setShowMoreTools((value) => !value)} aria-expanded={showMoreTools}>{showMoreTools ? "Menos ferramentas" : "Mais ferramentas"}</button>}
+        </nav>}
         <div className="figure-main">
           <div
             className="figure-stage"
             ref={stageRef}
             tabIndex={0}
             role="group"
-            aria-label="Figura DRX sintética. Use V, T, K, A, L ou R ou as teclas numéricas para ferramentas. Pressione Tab para focar a quebra de eixo e Enter ou Espaço para alterná-la."
+            aria-label="Figura científica. Use os atalhos indicados ou as teclas numéricas para ferramentas. A quebra de eixo pode ser focada com Tab."
             data-selected-object-id={snapshot.selectedObjectId ?? ""}
             onKeyDown={onStageKeyDown}
             onClick={selectObjectFromEvent}
@@ -210,12 +245,18 @@ export function FigureEditor({ adapter, onHistoryChange }: {
             <canvas ref={canvasRef} className="figure-canvas" aria-hidden="true" />
             <div className="figure-svg-overlay" dangerouslySetInnerHTML={{ __html: overlay }} />
           </div>
-          {snapshot.selectedObjectId !== null && (
-            <aside className="object-inspector" aria-label="Objeto selecionado">
-              <span>Objeto: {snapshot.selectedObjectId}</span>
-              <button type="button" onClick={() => void adapter.controller.removeSelected()}>Remover objeto</button>
-            </aside>
-          )}
+          <aside className="object-inspector" aria-label="Objetos da figura">
+            <h3>Objetos</h3>
+            {snapshot.spec.objects.length === 0 ? <p>Nenhum objeto na figura.</p> : snapshot.spec.objects.map((object) => <div className="object-row" key={object.id}>
+              <button type="button" aria-pressed={snapshot.selectedObjectId === object.id} onClick={() => adapter.controller.selectObject(object.id)}>{object.id} · {object.kind}</button>
+              <label><input type="checkbox" checked={object.visible !== false} aria-label={`Visibilidade de ${object.id}`} onChange={(event) => void adapter.controller.setObjectVisible(object.id, event.target.checked).then(refreshHistory).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))} />Visível</label>
+              <button type="button" onClick={() => { adapter.controller.selectObject(object.id); void adapter.controller.removeSelected().then(refreshHistory); }}>Remover</button>
+            </div>)}
+            {selectedObject?.kind === "text" && <label>Texto
+              <input value={selectedObject.text} onChange={(event) => void editSelectedObject({ text: event.target.value })} />
+            </label>}
+            {snapshot.selectedObjectId !== null && <button type="button" onClick={() => void adapter.controller.removeSelected().then(refreshHistory)}>Remover selecionado</button>}
+          </aside>
         </div>
       </div>
       {error !== null && <p className="error" role="alert">Erro na figura: {error}</p>}

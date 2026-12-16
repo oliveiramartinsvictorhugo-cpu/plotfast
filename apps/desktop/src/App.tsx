@@ -156,6 +156,9 @@ function EmptyWorkspacePanel({ title, detail }: { title: string; detail: string 
 }
 
 function InspectorPanel({ tree, figureAdapter }: { tree: ProjectTree | null; figureAdapter: DesktopFigureAdapter | null }): React.JSX.Element {
+  const [tab, setTab] = useState<"series" | "figure" | "objects" | "analysis">("figure");
+  const [snapshot, setSnapshot] = useState<ReturnType<DesktopFigureAdapter["controller"]["snapshot"]> | null>(figureAdapter?.controller.snapshot() ?? null);
+  useEffect(() => figureAdapter?.controller.subscribe(setSnapshot), [figureAdapter]);
   return (
     <section className="inspector-panel">
       <header><span className="eyebrow">CONTEXTO</span><h2>Inspetor</h2></header>
@@ -165,9 +168,16 @@ function InspectorPanel({ tree, figureAdapter }: { tree: ProjectTree | null; fig
         <p>Selecione um objeto no explorador ou em uma figura.</p>
       ) : (
         <>
-          <h3>Figura DRX</h3>
-          <dl><dt>Painéis</dt><dd>{figureAdapter.controller.snapshot().spec.panels.length}</dd>
-            <dt>Objetos</dt><dd>{figureAdapter.controller.snapshot().spec.objects.length}</dd></dl>
+          <nav className="inspector-tabs" aria-label="Contexto do inspetor">
+            {([["series", "Série"], ["figure", "Gráfico"], ["objects", "Objetos"], ["analysis", "Análise"]] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+          </nav>
+          {tab === "figure" && <><h3>Figura</h3><dl><dt>Painéis</dt><dd>{snapshot?.spec.panels.length ?? 0}</dd><dt>Séries</dt><dd>{snapshot?.spec.panels.reduce((sum, panel) => sum + panel.series.length, 0) ?? 0}</dd></dl></>}
+          {tab === "series" && <div>{snapshot?.spec.panels.flatMap((panel) => panel.series).map((series) => <p key={series.id}>{series.id} · {series.kind} · {series.visible ? "visível" : "oculta"}</p>)}</div>}
+          {tab === "objects" && <div className="inspector-object-list">{snapshot?.spec.objects.length ? snapshot.spec.objects.map((object) => <div key={object.id}>
+            <button type="button" aria-pressed={snapshot.selectedObjectId === object.id} onClick={() => figureAdapter.controller.selectObject(object.id)}>{object.id} · {object.kind}</button>
+            <label><input type="checkbox" checked={object.visible !== false} onChange={(event) => void figureAdapter.controller.setObjectVisible(object.id, event.target.checked)} />Visível</label>
+          </div>) : <p>Nenhum objeto nesta figura.</p>}</div>}
+          {tab === "analysis" && <p>Dados e ajustes permanecem ligados ao dataset; nenhum resultado de ajuste foi aplicado.</p>}
         </>
       )}
     </section>
