@@ -1,16 +1,17 @@
 //! Núcleo Rust do PlotFast Desktop (casca Tauri 2, atrás da ponte PlotFastHost).
 //!
-//! Tarefa 4 (F1-1): scaffold Tauri com o comando de ponte `ping`. O núcleo de
-//! projeto `.plotfast` (conexão quente, árvore de metadados, desfazer/refazer,
-//! recuperação) entra nas Tarefas 5–8. O webview nunca fala SQL nem chama
-//! `invoke` fora da ponte (requirements.md R2; ADR-0001).
+//! Tarefa 4 (F1-1): scaffold Tauri com o comando de ponte `ping`. Tarefa 5: o
+//! esquema de produção v1 (`schema`), a abertura com WAL + `synchronous=NORMAL`
+//! (`project`) e a conexão quente por projeto (`state`). A árvore de metadados,
+//! o desfazer/refazer e a recuperação entram nas Tarefas 6–8. O webview nunca
+//! fala SQL nem chama `invoke` fora da ponte (requirements.md R2; ADR-0001).
 
-/// Versão do esquema de produção do arquivo `.plotfast` (`user_version`).
-/// O esquema em si é criado na Tarefa 5 (design.md §4).
-pub const PLOTFAST_SCHEMA_VERSION: i32 = 1;
+pub mod project;
+pub mod schema;
+pub mod state;
 
-/// `application_id` do `.plotfast` — "PLFT" (Seção 5 do plano; ADR-0005).
-pub const PLOTFAST_APPLICATION_ID: i32 = 0x504C_4654;
+// Reexporta as constantes do formato pelo nível raiz do crate (compat).
+pub use schema::{PLOTFAST_APPLICATION_ID, PLOTFAST_SCHEMA_VERSION};
 
 /// Teste de ponte (como nos spikes F0-3/F0-4): confirma que o webview alcança o
 /// núcleo Rust. Os comandos de projeto (`open_project`, `apply_command`, …)

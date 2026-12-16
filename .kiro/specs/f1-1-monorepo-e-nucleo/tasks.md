@@ -115,16 +115,33 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
     `build` exit 0.
   - _Requisitos:_ R1.2, R1.6, R2.2, R2.5, R7.3.
 
-- [ ] **5. Esquema de produção v1 + conexão quente (`schema.rs`, `state.rs`, `project.rs`)**
-  - Promover `schema.rs` para o esquema de produção v1 (§4): tabelas da Seção 5 +
-    `dataset_chunk` (256 KiB) + `history_cursor` + `checkpoint_mark`;
-    `application_id`/`user_version = 1`.
-  - `state.rs`: `ProjectRegistry` + `HotConnection` como estado gerenciado Tauri;
-    uma conexão por `ProjectHandle`, sem reabrir por comando.
-  - `project.rs`: `open_with_wal` com **`synchronous = NORMAL`** (política de
-    durabilidade explícita — ADR-0005), header, `application_id`/`user_version`.
-  - _Verificação:_ `cargo test` dos helpers (roundtrip de header, WAL aplicado);
-    abrir→fechar→abrir outro projeto sem vazar conexão.
+- [x] **5. Esquema de produção v1 + conexão quente (`schema.rs`, `state.rs`, `project.rs`)** — CONCLUÍDA
+  - `schema.rs` (produção v1): tabelas da Seção 5 + `dataset_chunk` (`CHUNK_BYTES`
+    = 256 KiB) + `history_cursor` (ponteiro durável, inicia em 0) +
+    `checkpoint_mark`; constantes `PLOTFAST_APPLICATION_ID`/`SCHEMA_VERSION = 1`.
+    `create_schema` separado de `write_header` (testável isolado).
+  - `project.rs`: `open_with_wal` (WAL + **`synchronous = NORMAL`**, política de
+    durabilidade explícita — ADR-0005), `write_header`, `read_application_id`,
+    `read_user_version`, `integrity_ok` (só para a recuperação, Tarefa 8),
+    `resolve_schema_mode`, `checkpoint_truncate`, `open_chunk_blob`; `OpenError`
+    tipado.
+  - `state.rs`: `ProjectRegistry` + `HotConnection` (conexão quente por projeto,
+    `Mutex<Connection>` que serializa escritas — R3.6). `open_project` abre+valida
+    uma vez e registra; `get` reusa sem reabrir; `close_project` faz
+    `wal_checkpoint(TRUNCATE)` e remove do registro (sem vazar — R3.5),
+    idempotente.
+  - **Decisão (reconciliação com a Tarefa 3):** esquema mais novo **não** é erro
+    fatal — abre em **somente leitura com aviso** (`SchemaMode.too_new`),
+    espelhando o `readOnly` do contrato TS do `BrowserHost`. Por isso `OpenError`
+    não tem variante `SchemaTooNew`; o aviso viaja em `OpenedProject.too_new`.
+  - _Verificado (rodei, só Windows):_ `cargo test --workspace --locked` — **16/16**
+    (3 schema, 6 project, 5 state, 2 lib): header roundtrip, WAL+`synchronous=1`
+    aplicados em arquivo, árvore de tabelas, cursor inicia em 0, I/O de BLOB,
+    abrir→fechar→abrir outro sem vazar, `get` reusa a mesma conexão (`Arc::ptr_eq`),
+    rejeita não-`.plotfast`, esquema mais novo abre somente leitura.
+    `cargo clippy --workspace --locked --all-targets` e `cargo fmt --check`
+    limpos; `cargo deny … check` → advisories/bans/licenses/sources ok.
+    Sem dependência nova; JS inalterado.
   - _Requisitos:_ R3.1, R3.2, R3.5, R3.6.
 
 - [ ] **6. Abertura validada + árvore de metadados + leitura lazy (`tree.rs`)**
