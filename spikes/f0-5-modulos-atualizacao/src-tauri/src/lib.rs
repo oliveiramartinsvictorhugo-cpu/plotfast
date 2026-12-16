@@ -1,0 +1,127 @@
+//! Spike 5 (F0-5) — casca Tauri 2 do fluxo de módulos e atualização.
+//!
+//! Núcleo Rust fino atrás da ponte `PlotFastHost` (TS): o webview nunca baixa,
+//! confere assinatura nem mexe no disco direto; chama os comandos abaixo. Nesta
+//! Tarefa 2 (scaffold), os comandos de módulo/atualização são **stubs
+//! explícitos** (`Err("unimplemented…")`), com o contrato de tipos já fixado
+//! para as Tarefas 5–8. O `tauri-plugin-updater` já é registrado (desktop), com
+//! `endpoints` + `pubkey` em `tauri.conf.json`; a verificação/instalação reais
+//! entram na Tarefa 8.
+
+use serde::Serialize;
+
+/// Teste de ponte (como no F0-3/F0-4): confirma que o webview alcança o núcleo.
+#[tauri::command]
+fn ping() -> String {
+    "pong".to_string()
+}
+
+/// Entrada de módulo do `registry.json` (assinado). Espelha `ModuleEntry` no TS.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModuleEntry {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub engines_plotfast: String,
+    pub url: String,
+    pub sha256: String,
+    pub size_bytes: u64,
+    pub installed: bool,
+    pub compatible: bool,
+}
+
+/// Resultado da instalação em etapas. Espelha `InstallResult` no TS.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallResult {
+    pub id: String,
+    pub version: String,
+    /// Uma de: downloaded, sha256-checked, signature-checked, unpacked,
+    /// manifest-validated, activated, quarantined.
+    pub stage: String,
+    pub message: String,
+    pub previous_version: Option<String>,
+}
+
+/// Informação de atualização do app, lida do `latest.json`. Espelha
+/// `AppUpdateInfo` no TS.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUpdateInfo {
+    pub available: bool,
+    pub current_version: String,
+    pub new_version: Option<String>,
+    pub notes: Option<String>,
+    pub size_bytes: Option<u64>,
+}
+
+// --- Comandos do fluxo (stubs da Tarefa 2; lógica real nas Tarefas 5–8) ---
+
+/// Tarefa 5: baixar `registry.json` (ETag), validar a assinatura com a chave
+/// pública de módulos, listar e marcar compatibilidade (`engines.plotfast`).
+#[tauri::command]
+fn list_modules() -> Result<Vec<ModuleEntry>, String> {
+    Err("unimplemented: list_modules chega na Tarefa 5".into())
+}
+
+/// Tarefa 6: instalação em etapas (baixa → SHA-256 → assinatura → desempacota →
+/// valida manifest/engines → ativa); falha → quarentena.
+#[tauri::command]
+fn install_module(id: String) -> Result<InstallResult, String> {
+    let _ = id;
+    Err("unimplemented: install_module chega na Tarefa 6".into())
+}
+
+/// Tarefa 6: atualizar um módulo instalado para a versão do registro.
+#[tauri::command]
+fn update_module(id: String) -> Result<InstallResult, String> {
+    let _ = id;
+    Err("unimplemented: update_module chega na Tarefa 6".into())
+}
+
+/// Tarefa 6: reverter para a versão anterior guardada no disco, sem baixar.
+#[tauri::command]
+fn revert_module(id: String) -> Result<InstallResult, String> {
+    let _ = id;
+    Err("unimplemented: revert_module chega na Tarefa 6".into())
+}
+
+/// Tarefa 8: verificar a atualização do app pelo `latest.json` (endpoints
+/// [domínio, Pages]), validando o arquivo inteiro e a assinatura obrigatória;
+/// o comparador não rebaixa.
+#[tauri::command]
+fn check_app_update() -> Result<AppUpdateInfo, String> {
+    Err("unimplemented: check_app_update chega na Tarefa 8".into())
+}
+
+/// Tarefa 8: instalar a atualização do app **com o aceite do usuário**.
+#[tauri::command]
+fn apply_app_update() -> Result<(), String> {
+    Err("unimplemented: apply_app_update chega na Tarefa 8".into())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            // O atualizador só existe no desktop (doc do plugin). A verificação
+            // de assinatura (pubkey em tauri.conf.json) é obrigatória e não se
+            // desliga (Seção 4/21).
+            #[cfg(desktop)]
+            app.handle()
+                .plugin(tauri_plugin_updater::Builder::new().build())?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            ping,
+            list_modules,
+            install_module,
+            update_module,
+            revert_module,
+            check_app_update,
+            apply_app_update
+        ])
+        .run(tauri::generate_context!())
+        .expect("erro ao iniciar a aplicação Tauri");
+}

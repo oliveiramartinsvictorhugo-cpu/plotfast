@@ -1,0 +1,43 @@
+[package]
+name = "plotfast-spike-f0-5"
+version = "0.0.0"
+description = "Spike 5 (F0-5): casca Tauri 2 isolada para o fluxo de módulos (.plotfast-module) e atualização do app por latest.json."
+authors = ["PlotFast"]
+edition = "2021"
+rust-version = "1.77.2"
+license = "Apache-2.0"
+publish = false
+default-run = "plotfast-spike-f0-5"
+
+[lib]
+name = "plotfast_spike_f0_5_lib"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Atualizador do app: assinatura obrigatória, lê um latest.json nos `endpoints`
+# (Seção 4/21). Só desktop (não mobile), como manda a doc do plugin.
+# TLS por `native-tls` (não o `rustls-tls` padrão): o padrão arrasta `reqwest`
+# com `rustls-platform-verifier` → `webpki-root-certs` (CDLA-Permissive-2.0,
+# fora da allow-list de licenças; entraria só por ADR). `native-tls` usa o
+# trust store do SO — coerente com a decisão da Tarefa 1 para o `ureq`.
+[target."cfg(not(any(target_os = \"android\", target_os = \"ios\")))".dependencies]
+tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls"] }
+
+# Crates do caminho de distribuição/confiança escolhidas e checadas na Tarefa 1
+# (ver THIRD_PARTY.md §"Spike F0-5" e docs/spikes/F0-5-modulos-atualizacao.md).
+# Entram aqui já no scaffold para exercitar o grafo COMPLETO (com Tauri) no
+# `cargo deny`; a lógica que as usa chega nas Tarefas 5–8.
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default", "json"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+minisign-verify = "0.3"
+ed25519-compact = { version = "2", default-features = false, features = ["std"] }
+sha2 = "0.11"
+hex = "0.4"
+base64 = "0.22"

@@ -1,9 +1,9 @@
 # Spike F0-5 — Fluxo de módulos e atualização (relatório)
 
-Status: **em andamento** (Tarefa 1 concluída; Tarefas 2–11 pendentes).
+Status: **em andamento** (Tarefas 1–2 concluídas; Tarefas 3–11 pendentes).
 Última atualização: 2026-12-15.
-Protótipo: `spikes/f0-5-modulos-atualizacao/` (ainda só a crate de verificação
-de dependências; a casca Tauri é a Tarefa 2).
+Protótipo: `spikes/f0-5-modulos-atualizacao/` (crate `verify-deps/` da Tarefa 1 +
+casca Tauri 2 da Tarefa 2).
 Spec: `.kiro/specs/f0-5-modulos-atualizacao/`.
 
 ## 1. Objetivo e critérios
@@ -94,8 +94,55 @@ Na crate `verify-deps/` (Windows, `cargo 1.100.1`, `cargo-deny 0.22.3`):
 ### Pendências herdadas para as próximas tarefas
 - O esquema exato do que a **assinatura de módulo** cobre (por arquivo vs. conjunto)
   é decidido na Tarefa 4.
-- A API do atualizador do Tauri (`updater_builder().endpoints/pubkey/proxy`),
-  `tauri-action` (`uploadUpdaterJson`) e `tauri signer generate/sign` continua
-  "a conferir" e será confirmada na Tarefa 2/3 (ainda sem Tauri no grafo aqui).
+- `tauri signer generate/sign` e a geração das chaves de teste ficam para a Tarefa 3.
 - Só Windows nesta tarefa; a validação em macOS/WKWebView e Linux/WebKitGTK fica
   para as Tarefas 10/11.
+
+## 3. Tarefa 2 — Scaffold da casca Tauri 2 com `tauri-plugin-updater` — CONCLUÍDA
+
+### Entregue
+Casca Tauri 2 isolada em `spikes/f0-5-modulos-atualizacao/`, espelhando o F0-1/F0-3/F0-4:
+- **Frontend** React/Vite/TS (`src/`): ponte `PlotFastHost` em `src/moduleHost.ts`
+  (contrato de tipos dos 6 comandos + `ping`) e `App.tsx` que exercita a ponte
+  (listar módulos, instalar/reverter, verificar/instalar atualização). Porta 5175.
+- **Núcleo Rust** (`src-tauri/src/lib.rs`): `ping` funcional + os 6 comandos como
+  **stubs explícitos** (`list_modules`, `install_module`, `update_module`,
+  `revert_module`, `check_app_update`, `apply_app_update`), cada um devolvendo
+  `Err("unimplemented… Tarefa N")` com o tipo de retorno já no formato final. O
+  `tauri-plugin-updater` é registrado em `setup` sob `#[cfg(desktop)]`.
+- **`tauri.conf.json`**: `plugins.updater` com **dois `endpoints`** (domínio +
+  Pages) e `pubkey`; `bundle.createUpdaterArtifacts: true`. **Capability** só
+  `core:default` + `updater:default` (sem `http:` amplo).
+
+### Verificação de API (Context7 `/tauri-apps/plugins-workspace`)
+- Dependência `tauri-plugin-updater` no target **não-mobile**; config em
+  `plugins.updater` (`endpoints` + `pubkey`); registro por
+  `tauri_plugin_updater::Builder::new().build()`; `bundle.createUpdaterArtifacts: true`
+  gera os `.sig`; permissão de capability **`updater:default`**; bindings JS
+  `@tauri-apps/plugin-updater` (+ `@tauri-apps/plugin-process` para `relaunch`).
+
+### Decisão forçada pelo `cargo deny` (grafo com Tauri)
+- O feature **padrão `rustls-tls`** do `tauri-plugin-updater` arrasta `reqwest`
+  (da própria `tauri`/plugin) com `rustls-platform-verifier` → **`webpki-root-certs`
+  (CDLA-Permissive-2.0)**, fora da allow-list de `deny.toml`. Troquei o plugin para
+  `default-features = false, features = ["native-tls"]` (trust store do SO),
+  coerente com a decisão da Tarefa 1 para o `ureq`. **Não** abri ADR nem alterei
+  `deny.toml`. (A stack de webview MPL-2.0 segue coberta pelo ADR-0004.)
+
+### `uploadUpdaterJson: false`
+- É opção do **`tauri-action`** (CI), não uma chave do `tauri.conf.json`. Fica
+  documentada no README do spike; o workflow de release a desliga para o
+  `latest.json` ser gerado por `tools/make-latest-json` e publicado no Pages
+  (Tarefas 8/9). O `pubkey` atual é **placeholder de teste** — a Tarefa 3 gera as
+  chaves do spike e o substitui.
+
+### Verificado (rodei)
+Windows, `cargo 1.100.1`, `cargo-deny 0.22.3`:
+- `pnpm install` + `pnpm run build` (tsc + vite) → exit 0 (32 módulos, dist gerado).
+- `cargo build` → **Finished, 0 erros / 0 avisos**.
+- `cargo clippy --all-targets` → limpo; `cargo fmt --check` → exit 0.
+- `cargo deny --config ..\..\..\deny.toml check` (grafo **com Tauri**) →
+  **`advisories ok, bans ok, licenses ok, sources ok`** (exit 0).
+- `gen/schemas/desktop-schema.json` gerado e contém `updater:default` — prova de
+  que a capability (incl. a permissão do updater) foi parseada pelo `tauri-build`.
+- Só Windows; macOS/Linux = Tarefas 10/11.
