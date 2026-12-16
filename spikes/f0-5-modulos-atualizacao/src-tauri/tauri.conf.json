@@ -29,7 +29,7 @@
         "https://plotfast.example/updates/stable/pt-BR/latest.json",
         "https://plotfast-test.github.io/updates/stable/pt-BR/latest.json"
       ],
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEUwNDRGMjkwRjg2MDhCRDAKUldUUWkyRDRrUEpFNEQ4SmdwcU5PaXl6R2ZRUUNvUnhIaVkwVUltV0NMaEx6VTkrWVhpT0ZqeEEK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQwNjUwOERFNUUwODdCNDQKUldSRWV3aGUzZ2hsUUFERE92cHVSMjZjcXpiTm9qNWdtamNmM2NGbXdrd3c4WmJuRDdESVJManEK",
       "windows": {
         "installMode": "passive"
       }

@@ -1,9 +1,9 @@
 # Spike F0-5 — Fluxo de módulos e atualização (relatório)
 
-Status: **em andamento** (Tarefas 1–2 concluídas; Tarefas 3–11 pendentes).
+Status: **em andamento** (Tarefas 1–3 concluídas; Tarefas 4–11 pendentes).
 Última atualização: 2026-12-15.
 Protótipo: `spikes/f0-5-modulos-atualizacao/` (crate `verify-deps/` da Tarefa 1 +
-casca Tauri 2 da Tarefa 2).
+casca Tauri 2 da Tarefa 2 + chaves de teste da Tarefa 3).
 Spec: `.kiro/specs/f0-5-modulos-atualizacao/`.
 
 ## 1. Objetivo e critérios
@@ -146,3 +146,48 @@ Windows, `cargo 1.100.1`, `cargo-deny 0.22.3`:
 - `gen/schemas/desktop-schema.json` gerado e contém `updater:default` — prova de
   que a capability (incl. a permissão do updater) foi parseada pelo `tauri-build`.
 - Só Windows; macOS/Linux = Tarefas 10/11.
+
+## 4. Tarefa 3 — Chaves de teste (atualizador + módulos, ativa + reserva) — CONCLUÍDA
+
+### Desenho (Seção 21: duas chaves independentes, cada uma com reserva)
+- **Atualizador** (minisign, `tauri signer generate`): par ativa + par reserva.
+  A pública ativa vai em `tauri.conf.json` (`plugins.updater.pubkey`); a reserva
+  é aplicada em runtime na rotação (`updater_builder().pubkey(...)`, Tarefa 8).
+- **Módulos** (Ed25519, `ed25519-compact`): par ativa + par reserva, separados da
+  chave do atualizador. As duas públicas vão em `src-tauri/src/keys.rs`
+  (`MODULE_PUBKEYS[2]`), usadas pelo verificador próprio do `.plotfast-module` e
+  do `registry.json` (Tarefas 5/6). O vazamento de uma chave não entrega a outra.
+
+### Onde ficam
+- **Privadas** (minisign `.key` + seeds `*.seed.b64`): `~/.plotfast-spike-f0-5-keys/`,
+  **fora do repositório** (confirmado por caminho). Senha de teste nas chaves do
+  atualizador. Nunca versionadas; nunca em documento/conversa (AGENTS.md §5).
+- **Públicas**: embutidas no código (`tauri.conf.json` + `src-tauri/src/keys.rs`).
+  Não há arquivo `.pub` solto no repo.
+- O `.gitignore` do spike cobre `*.key`/`*.pub`/`*.sec`/`*.seed`/`*.seed.b64`/
+  `*.p8`/`*.p12`/`keys/` (corrigido nesta tarefa para incluir `*.seed*`).
+
+### Ferramentas (reprodutível)
+- `verify-deps/src/bin/gen_module_keys.rs`: gera os pares de módulo, grava a seed
+  privada fora do repo e imprime só a pública (base64). Precisou da feature
+  `random` em `ed25519-compact` (traz `getrandom`, licença permitida — `cargo deny` ok).
+- `verify-deps/src/bin/check_module_keys.rs`: confere que cada pública embutida
+  corresponde à seed privada e que assinar→verificar funciona (adulteração rejeitada).
+
+### Verificado (rodei)
+- `check_module_keys` → `[active] OK`, `[backup] OK`, "todas as chaves de módulo
+  conferem" (pública embutida == derivada da seed; sign/verify ok; tamper rejeitado).
+- Pública ativa do atualizador idêntica nas 3 cópias (`updater_active.key.pub`,
+  `tauri.conf.json`, `keys.rs`).
+- `cargo test` do core: 2/2 (`module_pubkeys_are_32_bytes`,
+  `updater_pubkeys_look_like_minisign`). `cargo build` 0 avisos; clippy limpo;
+  `cargo fmt --check` exit 0 (core e verify-deps); `cargo deny … check` ok nos
+  dois grafos.
+- **Leak check:** keydir fora do repo; `git status` sem `.key/.seed/.pub` privados;
+  grep sem cabeçalho de chave secreta minisign; seed privada ausente dos arquivos
+  do spike; `git check-ignore` confirma os padrões de chave.
+- Só Windows; macOS/Linux = Tarefas 10/11.
+
+### Pendência conhecida
+- O `pubkey` do `tauri.conf.json` agora é a chave de teste do spike (não mais o
+  placeholder). As chaves de produção são outras e nunca entram no repo.

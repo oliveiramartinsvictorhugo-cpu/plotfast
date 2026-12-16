@@ -37,7 +37,7 @@ minisign-verify = "0.3"
 # (design.md §1/§2). Mesma primitiva Ed25519 do minisign, pela MESMA crate base
 # (`ed25519-compact`), mantendo a chave de módulos SEPARADA da do atualizador
 # mas sem adicionar outra implementação de curva ao grafo.
-ed25519-compact = { version = "2", default-features = false, features = ["std"] }
+ed25519-compact = { version = "2", default-features = false, features = ["std", "random"] }
 
 # --- Hash de integridade (SHA-256 do pacote vs. registry.json) ---
 # (Seção 6, item 5). Já usado no F0-4; MIT OR Apache-2.0.

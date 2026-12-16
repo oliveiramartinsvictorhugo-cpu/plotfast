@@ -6,10 +6,14 @@ target/
 .vite/
 
 # Chaves de assinatura de TESTE — NUNCA versionar (AGENTS.md §5; Seção 21).
-# Pública e privada do atualizador e dos módulos, mais a reserva da rotação.
+# As privadas moram FORA do repo (~/.plotfast-spike-f0-5-keys/); estes padrões
+# são defesa extra caso alguma caia aqui. As PÚBLICAS embutidas ficam no código
+# (src-tauri/src/keys.rs e tauri.conf.json), não em arquivos .pub soltos.
 *.key
 *.pub
 *.sec
+*.seed
+*.seed.b64
 *.p8
 *.p12
 keys/

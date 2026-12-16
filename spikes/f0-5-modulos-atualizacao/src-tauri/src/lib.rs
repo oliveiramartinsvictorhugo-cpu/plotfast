@@ -10,6 +10,8 @@
 
 use serde::Serialize;
 
+pub mod keys;
+
 /// Teste de ponte (como no F0-3/F0-4): confirma que o webview alcança o núcleo.
 #[tauri::command]
 fn ping() -> String {
