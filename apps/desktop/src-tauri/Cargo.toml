@@ -1,0 +1,19 @@
+# Crate do núcleo Rust do PlotFast Desktop (atrás da ponte PlotFastHost).
+#
+# Tarefa 1: stub mínimo (lib vazia) só para o workspace ter um membro e os
+# comandos `cargo fmt/clippy/test --workspace` passarem. A Tarefa 4 adiciona o
+# scaffold Tauri 2 (tauri-build, capabilities, comandos) e as Tarefas 5–8 o
+# núcleo de projeto .plotfast. Nenhuma dependência nova entra sem `cargo deny`
+# limpo e registro em THIRD_PARTY.md (steering rust-native.md; ADR-0004).
+[package]
+name = "plotfast-core"
+version = "0.0.0"
+description = "Núcleo Rust do PlotFast Desktop: projeto .plotfast (SQLite), ponte do host."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+name = "plotfast_core"

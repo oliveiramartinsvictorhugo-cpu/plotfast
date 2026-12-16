@@ -1,0 +1,30 @@
+# Workspace Cargo de produção do PlotFast Desktop.
+#
+# Fica na RAIZ (não dentro de src-tauri/) para que `cargo clippy --workspace` e
+# `cargo test --workspace` da raiz vejam todos os crates e para acomodar uma
+# futura crate Rust em packages/ sem reescrita (design.md §2). Os crates dos
+# spikes (spikes/**) NÃO são membros: continuam isolados (requirements.md R1.6).
+#
+# O crate do núcleo `apps/desktop/src-tauri` entra como membro já na Tarefa 1,
+# como stub mínimo (lib vazia), para que os comandos de CL de produção
+# (`cargo fmt --check`, `cargo clippy --workspace`, `cargo test --workspace`)
+# passem desde já (requirements.md R1.2) — um workspace virtual sem membros faz
+# esses comandos falharem. A Tarefa 4 adiciona o scaffold Tauri sobre este stub.
+[workspace]
+resolver = "2"
+members = [
+  "apps/desktop/src-tauri",
+]
+
+# Metadados e versões compartilhados pelos crates do workspace (herança via
+# `x.workspace = true`). As versões das dependências pesadas (tauri, rusqlite)
+# são fixadas aqui quando o crate do núcleo entrar, na Tarefa 4.
+[workspace.package]
+edition = "2021"
+rust-version = "1.77.2"
+license = "Apache-2.0"
+authors = ["PlotFast"]
+
+[profile.release]
+# Perfil de release do app; refinado quando o núcleo e o motor nativo exigirem.
+opt-level = 3

@@ -1,0 +1,137 @@
+# Tasks — F1-1: Monorepo real e núcleo de projeto `.plotfast`
+
+> Ordem sugerida: 1 → 2 → 3 estabelecem o monorepo e o host; 4 → 8 constroem o
+> núcleo Rust de baixo para cima; 9 fecha qualidade e handoff. Cada tarefa cita
+> os requisitos (`requirements.md`) que satisfaz. Marque o status aqui e
+> sincronize `docs/devlog/AAAA-MM-DD.md` ao concluir/pausar (AGENTS.md §2).
+
+Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
+
+---
+
+- [x] **1. Espinha dorsal do monorepo (pnpm + Cargo workspace)** — CONCLUÍDA
+  - Criados `pnpm-workspace.yaml` (`apps/*`, `packages/*`), `package.json` raiz
+    (scripts `lint`/`typecheck`/`test`/`build` via `pnpm -r --if-present`),
+    `tsconfig.base.json` (TS estrito compartilhado).
+  - Criado o `Cargo.toml` de workspace na **raiz** com `members =
+    ["apps/desktop/src-tauri"]`; crates de `spikes/` ficam fora do workspace.
+  - **Ajuste de execução:** um workspace virtual **sem membros** faz `cargo
+    fmt/clippy/test --workspace` falharem ("manifest is virtual, workspace has
+    no members"), o que violaria R1.2 até a Tarefa 4. Por isso o crate do núcleo
+    `apps/desktop/src-tauri` (`plotfast-core`) entrou já aqui como **stub mínimo**
+    (lib + 1 teste trivial, sem deps). A Tarefa 4 adiciona o scaffold Tauri sobre
+    ele, em vez de criar o crate do zero.
+  - Lockfiles commitados: `pnpm-lock.yaml` e `Cargo.lock`.
+  - _Verificado (rodei):_ `pnpm install --frozen-lockfile` ok; `cargo metadata`
+    lista 1 membro (`plotfast-core`), nenhum spike; `cargo fmt --check`,
+    `cargo clippy --workspace --locked`, `cargo test --workspace --locked`
+    (1/1 passou) limpos; `pnpm run typecheck`/`pnpm test` exit 0 (0 projetos
+    ainda — Tarefa 2 adiciona). `git status`: só arquivos novos.
+  - _Requisitos:_ R1.1, R1.2, R1.4, R1.6.
+
+- [ ] **2. Esqueletos dos cinco pacotes**
+  - `packages/core` (TS): ponto de entrada, tipos do modelo `.plotfast`, lugar da
+    interface `PlotFastHost` (tarefa 3). `packages/ui`, `packages/figures`,
+    `packages/fit`, `packages/sdk`: `package.json` + `index.ts` mínimos,
+    typáveis, com `references` do TS ligadas onde fizer sentido.
+  - Registrar qualquer devDep nova em `THIRD_PARTY.md`.
+  - _Verificação:_ `pnpm run typecheck` e `pnpm test` passam (testes triviais ok).
+  - _Requisitos:_ R1.3, R1.5.
+
+- [ ] **3. Interface `PlotFastHost` + `BrowserHost` + teste de contrato**
+  - Declarar a interface `PlotFastHost` (§3.1) em `packages/core` com os tipos
+    (`ProjectHandle`, `OpenResult`, `ProjectTree`, `Command`, `HistoryState`,
+    `RecoveryReport`). Promover os tipos do spike (`projectHost.ts`), ajustando
+    `readChunk` para `ArrayBuffer`.
+  - Implementar `BrowserHost` (host em memória, §3.3 opção 2 de partida).
+  - Escrever a bateria de **teste de contrato** (undo/redo, árvore, erros de
+    abertura) que roda contra `BrowserHost`.
+  - _Verificação:_ Vitest verde; nenhum `invoke` fora de `TauriHost` (tarefa 7).
+  - _Requisitos:_ R2.1, R2.3, R2.4, R2.6.
+
+- [ ] **4. Scaffold de `apps/desktop` (casca mínima) + Tauri no crate do núcleo**
+  - `apps/desktop`: React/Vite/TS mínimo que inicializa e usa `PlotFastHost`
+    (ainda `BrowserHost` neste ponto); **não** reusar os spikes como base.
+  - `apps/desktop/src-tauri`: **o crate `plotfast-core` já existe desde a Tarefa 1
+    como stub** — aqui ele ganha o scaffold Tauri: `tauri`/`tauri-build`,
+    `tauri.conf.json`, `capabilities/default.json` só com `core:default` +
+    comandos previstos (§7), `src/lib.rs` com `ping`.
+  - Adicionar `rusqlite` (`bundled` + `blob` + `wal`) e registrar em
+    `THIRD_PARTY.md`; `cargo deny ... check` limpo (ADR-0004).
+  - _Verificação:_ `cargo build --workspace` sem avisos; `pnpm run build` do app;
+    `cargo deny` exit 0.
+  - _Requisitos:_ R1.2, R1.6, R2.2, R2.5, R7.3.
+
+- [ ] **5. Esquema de produção v1 + conexão quente (`schema.rs`, `state.rs`, `project.rs`)**
+  - Promover `schema.rs` para o esquema de produção v1 (§4): tabelas da Seção 5 +
+    `dataset_chunk` (256 KiB) + `history_cursor` + `checkpoint_mark`;
+    `application_id`/`user_version = 1`.
+  - `state.rs`: `ProjectRegistry` + `HotConnection` como estado gerenciado Tauri;
+    uma conexão por `ProjectHandle`, sem reabrir por comando.
+  - `project.rs`: `open_with_wal` com **`synchronous = NORMAL`** (política de
+    durabilidade explícita — ADR-0005), header, `application_id`/`user_version`.
+  - _Verificação:_ `cargo test` dos helpers (roundtrip de header, WAL aplicado);
+    abrir→fechar→abrir outro projeto sem vazar conexão.
+  - _Requisitos:_ R3.1, R3.2, R3.5, R3.6.
+
+- [ ] **6. Abertura validada + árvore de metadados + leitura lazy (`tree.rs`)**
+  - `open_validated`: rejeita `application_id` errado (`NotPlotfast`), `user_version
+    > 1` abre somente leitura (`SchemaTooNew` + aviso), porta de migração stub.
+  - `build_tree` (amostras → medições por técnica, incl. "Dados avulsos" sem
+    amostra) **sem materializar BLOB**; `read_dataset_chunk` por bloco → binário.
+  - `open_project` devolve `OpenResult { tree, open_ms }`; **sem** `integrity_check`
+    no caminho feliz (fica para a recuperação, tarefa 8).
+  - _Verificação:_ sobre o `.plotfast` sintético de 200 MB do gerador do spike —
+    árvore só-metadados em tempo interativo; leitura de 1 bloco devolve binário.
+  - _Requisitos:_ R3.3, R3.4, R4.1, R4.2, R4.3, R4.4, R6.3.
+
+- [ ] **7. Comandos Tauri + `TauriHost` ligando a ponte ao núcleo**
+  - `commands.rs`/`lib.rs`: comandos `open_project`, `close_project`,
+    `project_tree`, `read_chunk`, `apply_command`, `undo`, `redo`,
+    `history_state`, `recovery_report`. Binário via `Channel ... Raw` (§7).
+  - `TauriHost` em `packages/core`/`apps/desktop` implementando `PlotFastHost`
+    via `invoke`/`Channel`.
+  - Rodar a bateria de contrato (tarefa 3) também contra `TauriHost` onde a CI de
+    GUI permitir; documentar o que roda só em `BrowserHost`.
+  - _Verificação:_ app abre o projeto de teste e lista a árvore via `TauriHost`.
+  - _Requisitos:_ R2.1, R2.2, R2.4, R2.6.
+
+- [ ] **8. Desfazer/refazer durável + recuperação (`history.rs`, `recovery.rs`)**
+  - `history.rs`: `apply_command` (transação: muta + grava `history` com inverso +
+    trunca redo se o cursor estava no meio + avança `history_cursor`), `undo`,
+    `redo`, `history_state`, pontos de controle nomeados (`checkpoint_mark`).
+    Comandos mínimos de prova (`AddSample`/`RenameSample`/`SetStepEnabled`, §6).
+  - `recovery.rs`: detecção de encerramento sujo (flag de sessão), `integrity_check`
+    condicional, `RecoveryReport`. Promover o `crash_harness` do spike como teste.
+  - _Verificação (os critérios de aceite da Fase 1):_
+    - aplicar+desfazer → **conteúdo idêntico por hash** (teste automatizado);
+    - undo/redo **coerentes após fechar e reabrir**;
+    - N quedas forçadas → `integrity_check = ok`, 0 corrupção, dados brutos
+      intactos, relatório de recuperação correto;
+    - lote = um item de histórico.
+  - _Requisitos:_ R5.1–R5.6, R6.1, R6.2, R6.4.
+
+- [ ] **9. Qualidade, documentação e handoff**
+  - Rodar e deixar verdes: `pnpm run lint/typecheck/test`, `cargo fmt --check`,
+    `cargo clippy --workspace --locked`, `cargo test --workspace --locked`,
+    `cargo deny ... check`.
+  - Atualizar `THIRD_PARTY.md` (driver SQLite de produção, utilitários novos).
+  - Registrar em `docs/devlog/AAAA-MM-DD.md` (Feito/Decidido/Em aberto/Próximo) e,
+    se útil, `docs/memory/` (ex.: política `synchronous=NORMAL`, estratégia de
+    detecção de encerramento sujo). Avaliar atualizar **ADR-0005** registrando a
+    política de durabilidade final (`NORMAL`) decidida aqui.
+  - Deixar claro no relatório o que foi validado **só no Windows** e o que fica
+    para a CI macOS/Linux (ADR-0005 condicionado).
+  - _Requisitos:_ R7.1, R7.2, R7.3, R7.4, R7.5.
+
+---
+
+## Notas de execução
+
+- **Economia de créditos (steering `workflow-agents.md` §2):** leitura cirúrgica
+  das Seções 4/5/11 e dos arquivos do spike já citados no `design.md`; não
+  recarregar planos inteiros.
+- **Troca de papéis:** se o Codex assumir, estes três `.md` são o plano completo;
+  executar na ordem e atualizar `tasks.md` + devlog a cada passo.
+- **Antes de criar qualquer ADR novo** (ex.: se o backend do `BrowserHost` mudar
+  o grafo de dependências), conferir `docs/memory/decisions-status.md`.
