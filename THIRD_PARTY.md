@@ -3,9 +3,87 @@
 > Toda crate Rust ou dependência C++ nova passa por checagem de licença
 > (`cargo deny check` no lado Rust) **antes** de entrar, e é registrada aqui
 > (steering `rust-native.md`; Seção 19 do plano). As licenças permitidas estão
-> em `deny.toml`; mudar aquela lista exige ADR (Seção 20).
+> em `deny.toml`; mudar aquela lista exige ADR (Seção 20). Dependências
+> JavaScript/TypeScript seguem a mesma regra de registro e ficam na seção
+> própria abaixo (a verificação automatizada do grafo npm é definida na Fase 1 /
+> Q0; Seções 11 e 19).
+
+## JavaScript / TypeScript (monorepo)
+
+### F1-1 — espinha dorsal do monorepo (ferramentas de desenvolvimento)
+
+Dependências **de desenvolvimento** (não entram no instalador) adicionadas na
+Tarefa 2 do F1-1 (`.kiro/specs/f1-1-monorepo-e-nucleo/`) para `typecheck` e
+testes dos pacotes. Todas permissivas e sem alertas.
+
+| Pacote (npm) | Versão | Licença SPDX | Escopo | Uso |
+| --- | --- | --- | --- | --- |
+| `typescript` | ~5.9 | Apache-2.0 | devDependency (raiz) | `tsc --noEmit` (typecheck dos pacotes) |
+| `vitest` | ^5.1 | MIT | devDependency (raiz) | runner de testes dos pacotes |
+| `@types/node` | ^26 | MIT | devDependency (raiz) | tipos de Node (usados por `@plotfast/core`) |
+| `@tauri-apps/api` | ^2.9 | Apache-2.0 OR MIT | dependency (`@plotfast/core`, usada pelo app desktop) | `invoke` e `Channel` da ponte `TauriHost` |
+| `d3-shape` | 3.2.0 | ISC | dependency (`@plotfast/figures`) | geradores de paths compartilhados entre Canvas 2D e SVG |
+| `d3-path` | 3.1.1 | ISC | transitiva de `d3-shape` | buffer de comandos de path SVG/Canvas do D3 |
+| `@types/d3-shape` | 3.1.7 | MIT | devDependency (`@plotfast/figures`) | declarações TypeScript de `d3-shape` |
+| `@types/d3-path` | 3.1.1 | MIT | transitiva de `@types/d3-shape` | declarações TypeScript de `d3-path` |
+| `opentype.js` | 2.0.2 | MIT | dependency (`@plotfast/figures`) | parsing de TTF e medição de avanço/kerning de texto Arimo |
+| `@types/opentype.js` | 1.3.10 | MIT | devDependency (`@plotfast/figures`) | declarações TypeScript de `opentype.js` |
+| Arimo (8 TTF, faces latinas + gregas) | `@fontsource/arimo` 5.3.1 | SIL OFL 1.1 | assets locais em `packages/figures/assets/fonts/arimo/` | fontes empacotadas e fallback Greek para texto científico; licença junto aos arquivos |
+
+Hashes SHA-256 dos assets Arimo empacotados (calculados sobre os arquivos no
+repositório):
+
+| Arquivo | SHA-256 |
+| --- | --- |
+| `Arimo-Regular.ttf` | `903C2B879DCB3A961C4E919420C4E9E950E712887403F0082E4FC98899E1A70C` |
+| `Arimo-Bold.ttf` | `7C26B4D8405D0D17FE1F04355A908DB913CED4CDC148FFE55B4C87719D1FF134` |
+| `Arimo-Italic.ttf` | `855BEA0261A363972424D38F8529DAE3005FC8B79DCFD40AA50B3713DBB062E7` |
+| `Arimo-BoldItalic.ttf` | `8670F9C1CFF02157BFEEB296C827F6FA0413D39472CCAEEDC0D0E7A133E756D8` |
+| `Arimo-Greek-Regular.ttf` | `AA05C87DD9CCBCB9A94AF5F014013F32FC2B570A3722B076A953417E9BB1F835` |
+| `Arimo-Greek-Bold.ttf` | `AB846779319A461430A2A587550CFCC7466DC48E15A6E12300C15559C55AA5F7` |
+| `Arimo-Greek-Italic.ttf` | `ECA9089642AEED08252F63022D708D9CAF2C372EA60D0ABBA8D226CFBA45324C` |
+| `Arimo-Greek-BoldItalic.ttf` | `A7D13A71E4DAC1465242389E90F949097308B7203306FC42C67473B2AA1A7948` |
+
+As transitivas de `vitest` (ex.: `vite`, `esbuild`, `@vitest/*`, `tinypool`,
+`chai`) são MIT/ISC/Apache-2.0/BSD (permissivas). A verificação de licença de
+todo o grafo npm (ferramenta a escolher, Seção 11) roda na CI; nesta tarefa, as
+licenças diretas foram conferidas uma a uma (`pnpm view <pkg> license`).
 
 ## Rust
+
+### Núcleo de produção — `apps/desktop/src-tauri` (crate `plotfast-core`)
+
+Casca Tauri 2 + driver SQLite do núcleo, montados na Tarefa 4 do F1-1
+(`.kiro/specs/f1-1-monorepo-e-nucleo/`). A escolha do driver é a mesma validada
+no Spike F0-4 (ADR-0005): `bundled` compila a amalgamação oficial do **SQLite**
+(C, domínio público) para o comportamento documentado de WAL/`integrity_check`/
+BLOB incremental.
+
+| Crate | Versão | Licença SPDX | Em `deny.toml` `allow`? | Uso |
+| --- | --- | --- | --- | --- |
+| `tauri` | 2 (2.13.x) | Apache-2.0 OR MIT | sim | casca do app, comandos/ponte |
+| `tauri-build` | 2 | Apache-2.0 OR MIT | sim | build script da casca Tauri |
+| `rusqlite` | 0.44 | MIT | sim | driver SQLite do `.plotfast`; features `bundled`+`blob`+`wal` |
+| `serde` / `serde_json` | 1 | MIT OR Apache-2.0 | sim | serialização dos DTOs da ponte |
+| `resvg` | 0.45.1 (fixa) | Apache-2.0 OR MIT | sim | rasterização SVG→PNG; somente feature `text`, sem fontes do sistema, mmap ou decodificadores raster opcionais |
+| `usvg` | 0.45.1 (transitiva) | Apache-2.0 OR MIT | sim | parser e normalização SVG usados pelo resvg |
+| `fontdb` | 0.23.0 (transitiva) | MIT OR Apache-2.0 | sim | catálogo em memória carregado somente com os TTF Arimo versionados |
+| `tiny-skia` | 0.11.4 (transitiva) | MIT OR Apache-2.0 | sim | pixmap RGBA e codificação PNG |
+
+`resvg` 0.45.1 declara MSRV 1.67.1 (abaixo do Rust 1.77.2 do workspace) e
+licença dual Apache/MIT. A versão 0.43.0 foi descartada por MPL-2.0, permitida
+no ADR-0004 apenas para transitivas. A resolução 0.45.1 atualizou 7 crates e
+acrescentou o conjunto de renderização de texto (fontdb, rustybuzz,
+ttf-parser e Unicode); `text` é a única feature habilitada. O grafo completo
+passa em `cargo deny check`. Não foi feita medição comparativa do tamanho do
+instalador; a conferir antes do gate de distribuição.
+
+As transitivas do Tauri (stack de webview `wry`/`tao`/`webview2-com`, `cssparser`
+etc.) e do `rusqlite` (`libsqlite3-sys` MIT, mais `fallible-iterator`,
+`hashlink`, `bitflags`, `cc`…) são permissivas **ou** MPL-2.0 (estas cobertas
+por ADR-0004 — ver seção própria abaixo). `cargo deny --config deny.toml check`
+sobre o grafo de produção (com Tauri + rusqlite) passa limpo: **`advisories ok,
+bans ok, licenses ok, sources ok`** (exit 0, verificado na Tarefa 4).
 
 ### Spike F0-4 — projeto `.plotfast` (SQLite)
 

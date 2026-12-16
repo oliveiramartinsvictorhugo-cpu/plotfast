@@ -1,0 +1,42 @@
+# Crate do núcleo Rust do PlotFast Desktop (atrás da ponte PlotFastHost).
+#
+# Tarefa 4 (F1-1): scaffold Tauri 2 sobre o stub criado na Tarefa 1. O crate
+# vira a casca Tauri (lib + bin), com o comando `ping` de ponte. O núcleo de
+# projeto .plotfast (conexão quente, árvore, desfazer/refazer, recuperação)
+# entra nas Tarefas 5–8. Nenhuma dependência nova sem `cargo deny` limpo e
+# registro em THIRD_PARTY.md (steering rust-native.md; ADR-0004).
+[package]
+name = "plotfast-core"
+version = "0.0.0"
+description = "Núcleo Rust do PlotFast Desktop: projeto .plotfast (SQLite), ponte do host."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+default-run = "plotfast-desktop"
+
+# A lib é consumida pelo bin e pelos empacotadores do Tauri (desktop/mobile).
+[lib]
+name = "plotfast_core"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[[bin]]
+name = "plotfast-desktop"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Driver SQLite de produção (mesma escolha do Spike F0-4, ADR-0005; registrado
+# em THIRD_PARTY.md). `bundled` compila a amalgamação oficial do SQLite (C),
+# garantindo o comportamento documentado de WAL/integrity_check; `blob` habilita
+# a I/O incremental de BLOB (leitura dos arrays em blocos, Tarefa 6); `wal`
+# expõe wal_checkpoint_v2 (política de checkpoint, Tarefas 5/8). As queries e o
+# ciclo de vida da conexão quente entram nas Tarefas 5–8.
+rusqlite = { version = "0.44", features = ["bundled", "blob", "wal"] }
+resvg = { version = "=0.45.1", default-features = false, features = ["text"] }

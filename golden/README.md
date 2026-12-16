@@ -12,4 +12,5 @@ Regras (ver `AGENTS.md` e a futura regra de pasta):
   diferença é gerada por script e lida por uma pessoa.
 - Nenhum dado de terceiros: só arquivos sintéticos ou com autorização registrada.
 
-Esqueleto no marco Q0: ainda sem casos.
+Casos sintéticos iniciais de `FitRequest`/`FitResult` ficam em [`fit/`](./fit/)
+e são descritos e validados pelo `fit/README.md` e `fit/check.mjs`.

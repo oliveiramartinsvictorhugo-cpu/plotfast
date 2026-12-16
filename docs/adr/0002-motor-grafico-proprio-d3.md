@@ -31,3 +31,17 @@ Até essas verificações serem registradas no relatório `docs/spikes/F0-1-moto
 
 ## Revisão
 Revisar novamente ao fechar as pendências do Spike `F0-1` (`docs/spikes/F0-1-motor-grafico.md`): PDF nativo, `maxDiffPixels` e medições nos WebViews macOS/Linux.
+
+### Revisão da implementação F1-2 — 2026-12-16
+
+A F1-2 concluiu os contratos FigureSpec/SceneModel, quebra, Canvas/Worker,
+Arimo, SVG/PNG e integração desktop. A primeira medição repetível da decimação
+Worker atual em Node/Windows ficou acima da meta de 16 ms (p95 50,43 ms para
+200 mil × 3 curvas e 65,66 ms para 1 milhão × 1 curva). Ela não é uma medição de
+quadro WebView; o relatório e condições estão em
+`docs/spikes/F1-2-motor-grafico.md`. O código ainda precisa de otimização e
+benchmark em WebView antes de aprovar o gate de desempenho.
+
+O gate permanece **condicional**. A comparação tela/SVG/PNG na integração atual,
+PDF com fonte incorporada e medições WKWebView/WebKitGTK continuam abertos; não
+foram inferidos a partir do snapshot SVG, baseline resvg ou Spike F0-1.

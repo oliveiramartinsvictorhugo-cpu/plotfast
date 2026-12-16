@@ -1,0 +1,134 @@
+// Implementação da ponte PlotFastHost para o runtime Tauri.
+import { Channel, invoke } from "@tauri-apps/api/core";
+import type {
+  Command,
+  CommandResult,
+  HistoryState,
+  OpenResult,
+  PlotFastHost,
+  PngExportHost,
+  PngExportRequest,
+  RecoveryReport,
+  UndoRedoResult,
+} from "./host.js";
+import { PlotFastHostError } from "./host.js";
+import type { ProjectHandle, ProjectTree } from "./model.js";
+
+/** Transporte estreito para permitir testar o mapeamento sem inicializar WebView. */
+export interface TauriBridge {
+  invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
+  readChunk(args: {
+    handle: ProjectHandle;
+    datasetId: string;
+    chunkIndex: number;
+  }): Promise<ArrayBuffer>;
+  exportPng(request: PngExportRequest): Promise<Uint8Array>;
+}
+
+const tauriBridge: TauriBridge = {
+  invoke: <T>(command: string, args?: Record<string, unknown>) => invoke<T>(command, args),
+  readChunk: ({ handle, datasetId, chunkIndex }) =>
+    new Promise<ArrayBuffer>((resolve, reject) => {
+      const chunks: ArrayBuffer[] = [];
+      const onChunk = new Channel<ArrayBuffer>();
+      onChunk.onmessage = (chunk) => chunks.push(chunk);
+      invoke("readChunk", { handle, datasetId, chunkIndex, onChunk })
+        .then(() => {
+          const size = chunks.reduce((total, chunk) => total + chunk.byteLength, 0);
+          const joined = new Uint8Array(size);
+          let offset = 0;
+          for (const chunk of chunks) {
+            joined.set(new Uint8Array(chunk), offset);
+            offset += chunk.byteLength;
+          }
+          resolve(joined.buffer);
+        })
+        .catch(reject);
+    }),
+  exportPng: (request) =>
+    new Promise<Uint8Array>((resolve, reject) => {
+      const chunks: ArrayBuffer[] = [];
+      const onPng = new Channel<ArrayBuffer>();
+      onPng.onmessage = (chunk) => chunks.push(chunk);
+      invoke("exportPng", { ...request, onPng })
+        .then(() => {
+          const size = chunks.reduce((total, chunk) => total + chunk.byteLength, 0);
+          const joined = new Uint8Array(size);
+          let offset = 0;
+          for (const chunk of chunks) {
+            joined.set(new Uint8Array(chunk), offset);
+            offset += chunk.byteLength;
+          }
+          resolve(joined);
+        })
+        .catch(reject);
+    }),
+};
+
+function mapOpenError(error: unknown): never {
+  if (error instanceof PlotFastHostError) throw error;
+  const message = error instanceof Error ? error.message : String(error);
+  const code = message.includes("application_id")
+    ? "NotPlotfast"
+    : message.includes("integrity_check")
+      ? "IntegrityFailed"
+      : null;
+  if (code !== null) throw new PlotFastHostError(code, message);
+  throw error instanceof Error ? error : new Error(message);
+}
+
+export class TauriHost implements PlotFastHost, PngExportHost {
+  constructor(private readonly bridge: TauriBridge = tauriBridge) {}
+
+  async openProject(path: string): Promise<OpenResult> {
+    try {
+      return await this.bridge.invoke<OpenResult>("openProject", { path });
+    } catch (error) {
+      return mapOpenError(error);
+    }
+  }
+
+  closeProject(handle: ProjectHandle): Promise<void> {
+    return this.bridge.invoke("closeProject", { handle });
+  }
+
+  projectTree(handle: ProjectHandle): Promise<ProjectTree> {
+    return this.bridge.invoke("projectTree", { handle });
+  }
+
+  figureSpec(handle: ProjectHandle, figureId: string): Promise<string | null> {
+    return this.bridge.invoke("figureSpec", { handle, figureId });
+  }
+
+  readChunk(handle: ProjectHandle, datasetId: string, chunkIndex: number): Promise<ArrayBuffer> {
+    return this.bridge.readChunk({ handle, datasetId, chunkIndex });
+  }
+
+  exportPng(request: PngExportRequest): Promise<Uint8Array> {
+    return this.bridge.exportPng(request);
+  }
+
+  applyCommand(handle: ProjectHandle, cmd: Command): Promise<CommandResult> {
+    return this.bridge.invoke("applyCommand", { handle, cmd });
+  }
+
+  undo(handle: ProjectHandle): Promise<UndoRedoResult> {
+    return this.bridge.invoke("undo", { handle });
+  }
+
+  redo(handle: ProjectHandle): Promise<UndoRedoResult> {
+    return this.bridge.invoke("redo", { handle });
+  }
+
+  historyState(handle: ProjectHandle): Promise<HistoryState> {
+    return this.bridge.invoke("historyState", { handle });
+  }
+
+  createCheckpoint(handle: ProjectHandle, name: string): Promise<number> {
+    return this.bridge.invoke("createCheckpoint", { handle, name });
+  }
+
+  recoveryReport(handle: ProjectHandle): Promise<RecoveryReport | null> {
+    return this.bridge.invoke("recoveryReport", { handle });
+  }
+}

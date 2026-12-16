@@ -1,0 +1,23 @@
+{
+  "name": "plotfast-desktop",
+  "private": true,
+  "version": "0.0.0",
+  "description": "PlotFast Desktop — monorepo (Tauri 2 + Rust + TypeScript/React/Vite). Aplicativo científico local-first.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "lint": "pnpm -r --if-present run lint",
+    "typecheck": "pnpm -r --if-present run typecheck",
+    "test": "pnpm -r --if-present run test",
+    "build": "pnpm -r --if-present run build"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "typescript": "~5.9.0",
+    "vitest": "^5.1.0"
+  }
+}

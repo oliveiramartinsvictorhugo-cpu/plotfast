@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "linear-basic",
+  "model": "linear",
+  "modelVersion": "1.0.0",
+  "input": {
+    "x": [-3, -2, -1, 0, 1, 2, 3],
+    "y": [-5, -3, -1, 1, 3, 5, 7],
+    "include": [1, 1, 1, 1, 1, 1, 1],
+    "weightMode": "none",
+    "initial": { "intercept": 0, "slope": 0 }
+  },
+  "expected": {
+    "status": "converged",
+    "params": [
+      { "name": "intercept", "value": 1 },
+      { "name": "slope", "value": 2 }
+    ],
+    "cost": 0,
+    "rss": 0
+  },
+  "tolerance": {
+    "params": { "abs": 1e-6, "rel": 1e-6 },
+    "cost": { "abs": 1e-18, "rel": 1e-18 },
+    "rss": { "abs": 1e-18, "rel": 1e-18 }
+  },
+  "basis": {
+    "equation": "y = intercept + slope*x",
+    "truth": { "intercept": 1, "slope": 2 },
+    "toleranceRationale": "Hipótese pré-declarada: 1e-6 para parâmetros e 1e-18 para métricas em dados sem ruído, considerando arredondamento binário e convergência.",
+    "oracle": { "kind": "analytic-closed-form", "version": "equation-v1" }
+  },
+  "reviewedBy": ""
+}

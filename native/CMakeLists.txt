@@ -94,8 +94,8 @@ if(PLOTFAST_FETCH_DEPS)
   set(LAPACK OFF CACHE BOOL "" FORCE)
   # As especializações de Schur geram dezenas de unidades de template pesadas
   # que deixam o build do Ceres no MSVC muito lento. São apenas otimização de
-  # desempenho, não afetam correção; desligadas no spike (o solver real e a
-  # decisão de build definitiva ficam para a Fase 1 / ADR do motor nativo).
+  # desempenho, não afetam correção; desligadas para reduzir o custo do build
+  # sem alterar os resultados dos modelos densos desta fase.
   set(SCHUR_SPECIALIZATIONS OFF CACHE BOOL "" FORCE)
   # Eigen e Ceres definem, cada um, um alvo `uninstall`; no mesmo build tree
   # eles colidem (CMP0002). Como não instalamos nenhum deles aqui, desligamos o
@@ -126,8 +126,7 @@ add_library(plotfast_native STATIC
 target_include_directories(plotfast_native
   PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 
-# Liga contra as versões fixas. O gerador do spike não chama Ceres ainda, mas o
-# plano exige PROVAR que o binário resolve/liga com Ceres 2.1.0 + Eigen 3.4.0.
+# O solver e a decomposição SVD usam as versões fixas de Ceres e Eigen.
 target_link_libraries(plotfast_native
   PUBLIC Ceres::ceres Eigen3::Eigen)
 
@@ -156,3 +155,11 @@ add_test(NAME versions COMMAND test_versions)
 add_executable(test_frame tests/test_frame.cpp)
 target_link_libraries(test_frame PRIVATE plotfast_native)
 add_test(NAME frame COMMAND test_frame "$<TARGET_FILE:plotfast_sidecar>")
+
+add_executable(test_fit_abi tests/test_fit_abi.cpp)
+target_link_libraries(test_fit_abi PRIVATE plotfast_native)
+add_test(NAME fit_abi COMMAND test_fit_abi)
+
+add_executable(test_fit_solver tests/test_fit_solver.cpp)
+target_link_libraries(test_fit_solver PRIVATE plotfast_native)
+add_test(NAME fit_solver COMMAND test_fit_solver)

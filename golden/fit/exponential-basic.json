@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "exponential-basic",
+  "model": "exponential",
+  "modelVersion": "1.0.0",
+  "input": {
+    "x": [0, 1, 2, 3, 4, 5],
+    "y": [2.5, 1.526834238065184, 1.0271942762314534, 0.7706705664732254, 0.6389669024456031, 0.5713479866945048],
+    "include": [1, 1, 1, 1, 1, 1],
+    "weightMode": "none",
+    "initial": { "offset": 0.2, "amplitude": 1.5, "tau": 2 }
+  },
+  "expected": {
+    "status": "converged",
+    "params": [
+      { "name": "offset", "value": 0.5 },
+      { "name": "amplitude", "value": 2 },
+      { "name": "tau", "value": 1.5 }
+    ],
+    "cost": 0,
+    "rss": 0
+  },
+  "tolerance": {
+    "params": { "abs": 1e-6, "rel": 1e-6 },
+    "cost": { "abs": 1e-18, "rel": 1e-18 },
+    "rss": { "abs": 1e-18, "rel": 1e-18 }
+  },
+  "basis": {
+    "equation": "y = offset + amplitude*exp(-x/tau)",
+    "truth": { "offset": 0.5, "amplitude": 2, "tau": 1.5 },
+    "toleranceRationale": "Hipótese pré-declarada: 1e-6 para parâmetros e 1e-18 para métricas em dados sem ruído, considerando arredondamento binário e convergência não linear.",
+    "oracle": { "kind": "analytic-closed-form", "version": "equation-v1" }
+  },
+  "reviewedBy": ""
+}
