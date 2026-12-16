@@ -73,5 +73,8 @@ describe("FigureController", () => {
     expect(controller.snapshot().spec.objects).toHaveLength(0);
     expect(INITIAL_FIGURE_TOOLS.map((tool) => tool.id)).toContain("axis-break");
     expect(INITIAL_FIGURE_TOOLS.map((tool) => tool.id)).toContain("text");
+    const activeShortcuts = INITIAL_FIGURE_TOOLS.filter(({ id }) =>
+      ["pointer", "text", "arrow", "line", "rectangle", "axis-break"].includes(id));
+    expect(new Set(activeShortcuts.map((tool) => tool.shortcut.toLowerCase())).size).toBe(activeShortcuts.length);
   });
 });

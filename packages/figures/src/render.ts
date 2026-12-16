@@ -249,15 +249,18 @@ function svgBreakMarkers(axis: SceneAxis, panel: ScenePanel, fonts?: ArimoFontSe
       : [panel.plot.y, panel.plot.y + panel.plot.height];
     const marks = x.flatMap((edgeX) => y.map((edgeY) => {
       if (entry.mark === "none") return "";
+      const hitArea = "<rect class=\"axis-break-hit-area\" x=\"" + n(edgeX - 9) + "\" y=\"" +
+        n(edgeY - 9) + "\" width=\"18\" height=\"18\" fill=\"transparent\" stroke=\"none\" pointer-events=\"all\"/>";
       if (entry.mark === "hatch") {
-        return "<path d=\"M " + n(edgeX - 5) + " " + n(edgeY - 4) + " l 10 8 M " +
+        return hitArea + "<path d=\"M " + n(edgeX - 5) + " " + n(edgeY - 4) + " l 10 8 M " +
           n(edgeX - 5) + " " + n(edgeY + 1) + " l 4 3\"/>";
       }
-      return "<path d=\"M " + n(edgeX - 5) + " " + n(edgeY - 3) + " l 3 -3 l 4 6 l 3 -3\"/>";
+      return hitArea + "<path d=\"M " + n(edgeX - 5) + " " + n(edgeY - 3) + " l 3 -3 l 4 6 l 3 -3\"/>";
     })).join("");
     const breakLabel = entry.labelFrom + "–" + entry.labelTo + (entry.cutMaximumLabel ? " · máx. " + entry.cutMaximumLabel : "");
     return "<g class=\"axis-break\" data-axis-id=\"" + escapeXml(axis.id) + "\" data-from=\"" +
-      n(entry.from) + "\" data-to=\"" + n(entry.to) + "\" fill=\"none\" stroke=\"#222\" stroke-width=\"1.2\">" +
+      n(entry.from) + "\" data-to=\"" + n(entry.to) + "\" role=\"button\" tabindex=\"0\" aria-label=\"Quebra de eixo " +
+      escapeXml(axis.label + ", de " + entry.labelFrom + " até " + entry.labelTo) + "\" fill=\"none\" stroke=\"#222\" stroke-width=\"1.2\">" +
       marks + "<g fill=\"#222\" stroke=\"none\">" + svgText(breakLabel, panel.plot.x, panel.plot.y - 3, 8, "start", fonts) + "</g></g>";
   }).join("");
 }

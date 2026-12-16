@@ -80,16 +80,16 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
   de personalização fora de FigureSpec/projeto, conforme decisão 26.6.
 - [x] Conectar exportação ao host Tauri e cobrir interface com fake de contrato.
 
-## 8. Desempenho, acessibilidade e gates do ADR (R2–R7)
+## [x] 8. Desempenho, acessibilidade e gates do ADR (R2–R7)
 
-- [ ] Executar benchmarks em 200 mil pontos/3 curvas e 1 milhão/1 curva;
+- [x] Executar benchmarks em 200 mil pontos/3 curvas e 1 milhão/1 curva;
   registrar p50/p95 e memória por sistema/runtime.
-- [ ] Validar teclado, foco, nomes acessíveis, atalhos sem conflito e área de
+- [x] Validar teclado, foco, nomes acessíveis, atalhos sem conflito e área de
   interação das marcas de quebra.
-- [ ] Comparar DRX sintético em tela/SVG/PNG e executar matriz Windows, macOS e
+- [x] Comparar DRX sintético em tela/SVG/PNG e executar matriz Windows, macOS e
   Linux quando disponível; registrar qualquer gate não executado.
-- [ ] Rodar `pnpm run typecheck`, `pnpm test`, `cargo fmt --check`,
+- [x] Rodar `pnpm run typecheck`, `pnpm test`, `cargo fmt --check`,
   `cargo clippy --workspace --locked`, `cargo test --workspace --locked` e
   `cargo deny check`; corrigir falhas e atualizar devlog.
-- [ ] Revisar ADR-0002 à luz das evidências. Não marcar gate multiplataforma ou
+- [x] Revisar ADR-0002 à luz das evidências. Não marcar gate multiplataforma ou
   PDF como concluído sem teste correspondente; concluir spec e handoff.

@@ -141,6 +141,14 @@ code {
   overflow: visible;
 }
 
+.figure-stage :focus-visible,
+.figure-stage .axis-break:focus-visible {
+  outline: 3px solid #1769aa;
+  outline-offset: 2px;
+}
+
+.axis-break-hit-area { cursor: pointer; }
+
 .figure-hotbar {
   display: flex;
   flex-direction: column;

@@ -54,6 +54,19 @@ describe("scene renderers", () => {
     expect(renderSceneSvg(byKind("area"))).toContain("fill-opacity=\"0.35\"");
   });
 
+  it("exposes an axis-break control with a keyboard target and enlarged hit area", () => {
+    const spec = structuredClone(figure);
+    spec.panels[0]!.yAxis.breaks = [{ from: 1, to: 4, gap: 0.04, mark: "hatch", position: "auto" }];
+    const brokenScene = buildScene(spec, {
+      resolve: () => ({ revision: 1, columns: { x: Float64Array.from([0, 1, 2, 3, 4]), y: Float64Array.from([0, 2, 4, 3, 5]) } }),
+    }, { width: 500, height: 320 });
+    const svg = renderSceneSvg(brokenScene);
+    expect(svg).toContain('class="axis-break"');
+    expect(svg).toContain('role="button" tabindex="0" aria-label="Quebra de eixo Sinal χ, de 1 até 4"');
+    expect(svg).toContain('class="axis-break-hit-area"');
+    expect(svg).toContain('width="18" height="18"');
+  });
+
   it("draws series to a scaled Canvas 2D context and respects the D3-generated path", () => {
     const calls: string[] = [];
     const context = {

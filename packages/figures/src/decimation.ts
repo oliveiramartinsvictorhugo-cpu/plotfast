@@ -38,8 +38,6 @@ export type WorkerDecimationResult = Readonly<{
   indices: Uint32Array;
 }>;
 
-type Bin = { first: number; last: number; min: number; max: number; minY: number; maxY: number };
-
 function numberAt(values: NumericBuffer, index: number): number {
   return Number(values[index]);
 }
@@ -59,27 +57,38 @@ function mapX(value: number, request: Pick<WorkerDecimationRequest, "segments">)
 function minMaxIndices(request: WorkerDecimationRequest): number[] {
   const { x, y } = request;
   const pixelCount = Math.max(1, Math.floor(request.pixelWidth));
-  const bins = new Map<number, Bin>();
+  const segment = request.segments.length === 1 ? request.segments[0] : undefined;
+  const [from = 0, to = 0] = segment?.domain ?? [];
+  const [rangeStart = 0, rangeEnd = 1] = segment?.range ?? [];
+  const denominator = to - from;
+  const first = new Int32Array(pixelCount).fill(-1);
+  const last = new Int32Array(pixelCount).fill(-1);
+  const min = new Int32Array(pixelCount).fill(-1);
+  const max = new Int32Array(pixelCount).fill(-1);
+  const minY = new Float64Array(pixelCount).fill(Infinity);
+  const maxY = new Float64Array(pixelCount).fill(-Infinity);
   for (let index = 0; index < x.length; index += 1) {
     const xv = x[index]!;
     const yv = y[index]!;
-    const position = mapX(xv, request);
+    const position = segment
+      ? Number.isFinite(xv) && xv >= from && xv <= to
+        ? rangeStart + (denominator === 0 ? 0 : ((xv - from) / denominator) * (rangeEnd - rangeStart))
+        : undefined
+      : mapX(xv, request);
     if (position === undefined || !Number.isFinite(yv)) continue;
     const pixel = Math.max(0, Math.min(pixelCount - 1, Math.floor(position * pixelCount)));
-    const bin = bins.get(pixel);
-    if (!bin) bins.set(pixel, { first: index, last: index, min: index, max: index, minY: yv, maxY: yv });
-    else {
-      bin.last = index;
-      if (yv < bin.minY) { bin.minY = yv; bin.min = index; }
-      if (yv > bin.maxY) { bin.maxY = yv; bin.max = index; }
-    }
+    if (first[pixel] === -1) first[pixel] = index;
+    last[pixel] = index;
+    if (yv < minY[pixel]!) { minY[pixel] = yv; min[pixel] = index; }
+    if (yv > maxY[pixel]!) { maxY[pixel] = yv; max[pixel] = index; }
   }
   const selected = new Set<number>();
-  for (const bin of bins.values()) {
-    selected.add(bin.first);
-    selected.add(bin.min);
-    selected.add(bin.max);
-    selected.add(bin.last);
+  for (let pixel = 0; pixel < pixelCount; pixel += 1) {
+    if (first[pixel] === -1) continue;
+    selected.add(first[pixel]!);
+    selected.add(min[pixel]!);
+    selected.add(max[pixel]!);
+    selected.add(last[pixel]!);
   }
   return [...selected].sort((a, b) => a - b);
 }
@@ -149,7 +158,7 @@ const yieldToWorkerTasks = (): Promise<void> => new Promise((resolve) => setTime
 export async function decimateIndicesCancellable(
   request: WorkerDecimationRequest,
   isCancelled: () => boolean,
-  yieldEvery = 8192,
+  yieldEvery = 262_144,
 ): Promise<number[] | undefined> {
   if (request.x.length !== request.y.length) throw new RangeError("As colunas x/y precisam ter o mesmo comprimento.");
   if (!Number.isFinite(request.pixelWidth) || request.pixelWidth <= 0) throw new RangeError("pixelWidth deve ser positivo.");
@@ -157,7 +166,16 @@ export async function decimateIndicesCancellable(
 
   if (request.strategy === "minmax") {
     const pixelCount = Math.max(1, Math.floor(request.pixelWidth));
-    const bins = new Map<number, Bin>();
+    const segment = request.segments.length === 1 ? request.segments[0] : undefined;
+    const [from = 0, to = 0] = segment?.domain ?? [];
+    const [rangeStart = 0, rangeEnd = 1] = segment?.range ?? [];
+    const denominator = to - from;
+    const first = new Int32Array(pixelCount).fill(-1);
+    const last = new Int32Array(pixelCount).fill(-1);
+    const min = new Int32Array(pixelCount).fill(-1);
+    const max = new Int32Array(pixelCount).fill(-1);
+    const minY = new Float64Array(pixelCount).fill(Infinity);
+    const maxY = new Float64Array(pixelCount).fill(-Infinity);
     for (let index = 0; index < request.x.length; index += 1) {
       if (index % yieldEvery === 0) {
         await yieldToWorkerTasks();
@@ -165,24 +183,26 @@ export async function decimateIndicesCancellable(
       }
       const xv = request.x[index]!;
       const yv = request.y[index]!;
-      const position = mapX(xv, request);
+      const position = segment
+        ? Number.isFinite(xv) && xv >= from && xv <= to
+          ? rangeStart + (denominator === 0 ? 0 : ((xv - from) / denominator) * (rangeEnd - rangeStart))
+          : undefined
+        : mapX(xv, request);
       if (position === undefined || !Number.isFinite(yv)) continue;
       const pixel = Math.max(0, Math.min(pixelCount - 1, Math.floor(position * pixelCount)));
-      const bin = bins.get(pixel);
-      if (!bin) bins.set(pixel, { first: index, last: index, min: index, max: index, minY: yv, maxY: yv });
-      else {
-        bin.last = index;
-        if (yv < bin.minY) { bin.minY = yv; bin.min = index; }
-        if (yv > bin.maxY) { bin.maxY = yv; bin.max = index; }
-      }
+      if (first[pixel] === -1) first[pixel] = index;
+      last[pixel] = index;
+      if (yv < minY[pixel]!) { minY[pixel] = yv; min[pixel] = index; }
+      if (yv > maxY[pixel]!) { maxY[pixel] = yv; max[pixel] = index; }
     }
     if (isCancelled()) return undefined;
     const selected = new Set<number>();
-    for (const bin of bins.values()) {
-      selected.add(bin.first);
-      selected.add(bin.min);
-      selected.add(bin.max);
-      selected.add(bin.last);
+    for (let pixel = 0; pixel < pixelCount; pixel += 1) {
+      if (first[pixel] === -1) continue;
+      selected.add(first[pixel]!);
+      selected.add(min[pixel]!);
+      selected.add(max[pixel]!);
+      selected.add(last[pixel]!);
     }
     return [...selected].sort((a, b) => a - b);
   }

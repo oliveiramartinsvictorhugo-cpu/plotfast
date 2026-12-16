@@ -111,6 +111,12 @@ export function FigureEditor({ adapter }: { adapter: DesktopFigureAdapter }): Re
   }
 
   function onStageKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest(".axis-break[role='button']") && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      void invokeTool("axis-break");
+      return;
+    }
     const normalized = event.key.toLowerCase();
     const numericIndex = "1234567890".indexOf(event.key);
     const numericTool = numericIndex >= 0 ? preferences.toolIds[numericIndex] : undefined;
@@ -191,7 +197,7 @@ export function FigureEditor({ adapter }: { adapter: DesktopFigureAdapter }): Re
             ref={stageRef}
             tabIndex={0}
             role="group"
-            aria-label="Figura DRX sintética. Use V, T, K ou as teclas numéricas para ferramentas."
+            aria-label="Figura DRX sintética. Use V, T, K, A, L ou R ou as teclas numéricas para ferramentas. Pressione Tab para focar a quebra de eixo e Enter ou Espaço para alterná-la."
             data-selected-object-id={snapshot.selectedObjectId ?? ""}
             onKeyDown={onStageKeyDown}
             onClick={selectObjectFromEvent}
