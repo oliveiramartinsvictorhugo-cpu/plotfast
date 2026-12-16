@@ -10,6 +10,26 @@
 
 ## JavaScript / TypeScript (monorepo)
 
+### F1-4 — base da interface
+
+Dependências diretas fixadas para a casca Dockview e a futura planilha em canvas.
+As licenças e compatibilidade com React 19 foram conferidas nas páginas dos
+projetos e nos metadados instaláveis do npm em 2026-12-16.
+
+| Pacote (npm) | Versão | Licença SPDX | Escopo | Uso |
+| --- | --- | --- | --- | --- |
+| `dockview-react` | 8.11.1 (fixa) | MIT | dependency (`@plotfast/desktop`) | painéis React acopláveis; peer range inclui React/React DOM 19 |
+| `@glideapps/glide-data-grid` | 6.0.4-alpha24 (fixa) | MIT | dependency (`@plotfast/desktop`) | grade de dados em canvas; peer range declara React/React DOM 19 |
+| `@fontsource/inter` | 5.3.2 (fixa) | OFL-1.1 | dependency (`@plotfast/desktop`) | fonte Inter local (pesos 400/500/600/700) para a interface |
+| `@plotfast/ui` | workspace | Apache-2.0 | dependency (`@plotfast/desktop`) | tokens, tema e base compartilhada de acessibilidade |
+
+Referências de compatibilidade: [Dockview React](https://dockview.dev/) e
+[Glide Data Grid](https://github.com/glideapps/glide-data-grid). O Glide ainda
+está em pré-lançamento `6.0.4-alpha24`; foi escolhido porque a versão estável
+6.0.3 declara peers apenas até React 18. Os dois pacotes são usados sem alterar
+seus fontes. Avaliação prática de leitores de tela,
+teclado e desempenho do Glide continua na Tarefa 4 da F1-4.
+
 ### F1-1 — espinha dorsal do monorepo (ferramentas de desenvolvimento)
 
 Dependências **de desenvolvimento** (não entram no instalador) adicionadas na
