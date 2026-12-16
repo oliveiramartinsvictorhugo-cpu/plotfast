@@ -1,9 +1,10 @@
 # Spike F0-5 — Fluxo de módulos e atualização (relatório)
 
-Status: **em andamento** (Tarefas 1–3 concluídas; Tarefas 4–11 pendentes).
+Status: **em andamento** (Tarefas 1–4 concluídas; Tarefas 5–11 pendentes).
 Última atualização: 2026-12-15.
 Protótipo: `spikes/f0-5-modulos-atualizacao/` (crate `verify-deps/` da Tarefa 1 +
-casca Tauri 2 da Tarefa 2 + chaves de teste da Tarefa 3).
+casca Tauri 2 da Tarefa 2 + chaves de teste da Tarefa 3 + pacote/registry de
+exemplo da Tarefa 4).
 Spec: `.kiro/specs/f0-5-modulos-atualizacao/`.
 
 ## 1. Objetivo e critérios
@@ -15,9 +16,9 @@ com assinatura obrigatória (Seções 4, 6, 20 e 21 do plano).
 
 | # | Critério do gate | Alvo | Estado |
 | --- | --- | --- | --- |
-| 1 | `registry.json`/`latest.json` assinados e estáticos; cliente sem API do GitHub; ETag | repo/servidor de teste | pendente (Tarefas 4, 5, 8) |
+| 1 | `registry.json`/`latest.json` assinados e estáticos; cliente sem API do GitHub; ETag | repo/servidor de teste | parcial — `registry.json`+`.sig` OK (T4); `latest.json`/cliente/ETag = T5/T8 |
 | 2 | Download confere SHA-256 **e** assinatura; falha → quarentena com msg clara | caso bom + 2 falhas | pendente (Tarefa 6) |
-| 3 | `manifest.json` validado; `version`==tag; filtro `engines.plotfast` | — | pendente (Tarefas 4, 5) |
+| 3 | `manifest.json` validado; `version`==tag; filtro `engines.plotfast` | — | parcial — manifesto com `version`==tag + `engines` (T4); validação/filtro = T5/T6 |
 | 4 | Instalação em etapas (tmp→ativa, somente leitura) + reverter v2→v1 sem baixar | — | pendente (Tarefa 6) |
 | 5 | Atualização do app por `latest.json`: valida inteiro, não rebaixa, assinatura obrigatória, aceite | 3 casos de versão + assinatura inválida | pendente (Tarefa 8) |
 | 6 | `uploadUpdaterJson: false`; `latest.json` gerado sem segredos | — | pendente (Tarefa 8) |
@@ -191,3 +192,48 @@ Windows, `cargo 1.100.1`, `cargo-deny 0.22.3`:
 ### Pendência conhecida
 - O `pubkey` do `tauri.conf.json` agora é a chave de teste do spike (não mais o
   placeholder). As chaves de produção são outras e nunca entram no repo.
+
+## 5. Tarefa 4 — Pacote `.plotfast-module` de exemplo + `registry.json` assinado — CONCLUÍDA
+
+### O que a assinatura de módulo cobre (decisão, design.md §2/§3)
+- **Assinatura do pacote:** Ed25519 sobre os **bytes finais do ZIP** (o "conjunto"),
+  guardada no `registry.json` (assinar um ZIP que contivesse a própria assinatura
+  seria circular). É o que o cliente verifica após conferir o SHA-256 do arquivo
+  baixado.
+- **`manifest.files[].sha256`:** integridade por arquivo **dentro** do ZIP
+  (checagem secundária ao desempacotar). **`manifest.sha256`:** hash da lista
+  canônica ordenada `path:sha256`.
+- **Assinatura do `registry.json`:** Ed25519 sobre os bytes do arquivo, destacada
+  em `registry.json.sig`, verificada **antes** de confiar em qualquer campo.
+- Ordem de confiança do cliente (Tarefas 5/6): `registry.json.sig` →
+  SHA-256 do asset → assinatura do pacote.
+
+### Pacote de exemplo (sintético)
+- Conteúdo: `manifest.json`, `main.js` (ESM "hello"), `styles.css`,
+  `profiles/example.json`. `id=plotfast.spike`, `version=1.0.0`,
+  **tag `plotfast.spike-v1.0.0`** (regra do Obsidian: `version`==tag),
+  `engines.plotfast=">=0.1.0 <0.2.0"`, `api="1"`.
+- ZIP **1089 bytes**, SHA-256
+  `d0da616456f9a21bd583c18f023f1e1fbb434fb5323588d5d7e677258328bf9f`.
+- **Reprodutível:** ordem de entradas fixa + mtime 1980-01-01 + deflate nível 9
+  ⇒ duas execuções geram o mesmo SHA-256.
+
+### Ferramentas (reprodutíveis, dados sintéticos)
+- `verify-deps/src/bin/build_module.rs`: monta o `.plotfast-module`, assina com a
+  chave de módulos **ativa** (seed lida de `~/.plotfast-spike-f0-5-keys/`, fora do
+  repo), gera `registry.json` + `registry.json.sig`. Saída em `assets/` (gitignored).
+- `verify-deps/src/bin/verify_registry.rs`: confere o encadeamento **só com as
+  públicas**, como o cliente fará.
+
+### Verificado (rodei)
+- `verify_registry` com a pública **ativa** → 5/5: (1) `registry.json.sig`
+  verifica; (2) `sha256`/tamanho do registro batem com o asset; (3) a `signature`
+  do pacote verifica sobre os bytes do ZIP; (4) **ZIP adulterado quebra a
+  assinatura E o sha256** (caminho de falha); (5) `manifest.version`==tag e
+  `engines.plotfast` presente.
+- **Negativo:** a pública **reserva** **não** valida a assinatura da ativa —
+  confirma que as chaves são independentes.
+- Reprodutibilidade: 2 execuções → SHA-256 idêntico.
+- `cargo test` 5/5; clippy limpo; `cargo fmt --check` exit 0; `cargo deny … check`
+  ok (sem crate nova). `assets/` gitignored.
+- Só Windows; macOS/Linux = Tarefas 10/11.
