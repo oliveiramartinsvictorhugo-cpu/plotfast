@@ -1,4 +1,4 @@
-/* ABI v2 validation/size tests; no solver math is expected in this task. */
+/* ABI v2 rejects invalid inputs without mutating the caller's result buffer. */
 
 #include "plotfast_native.h"
 
@@ -45,8 +45,10 @@ static bool unchanged(const std::vector<double>& values, double sentinel) {
 }
 
 int main() {
-  CHECK(PLOTFAST_NATIVE_ABI_VERSION == 2, "ABI version bumped to v2");
+  CHECK(PLOTFAST_NATIVE_ABI_VERSION == 2, "ABI version is v2");
   CHECK(PF_ERR_NUMERICAL != PF_ERR_INVALID_ARG, "numeric error is distinct");
+  CHECK(PF_FIT_NO_CONVERGENCE != PF_FIT_CONVERGED,
+        "non-convergence is a distinct result state");
 
   size_t required = 0;
   CHECK(pf_fit_output_size(4, 2, &required) == PF_OK && required == 18,
@@ -69,51 +71,10 @@ int main() {
   uint8_t fixed[] = {0, 0};
   const double sentinel = 9876.5;
   std::vector<double> out(32, sentinel);
-
   pf_fit_input in = valid_linear_input(x, y, w, starts);
   in.lower = lower;
   in.upper = upper;
   in.fixed = fixed;
-  CHECK(pf_fit(&in, out.data(), out.size()) == PF_ERR_NOT_IMPLEMENTED,
-        "valid v2 request reaches the solver stub");
-  CHECK(unchanged(out, sentinel), "valid stub leaves output untouched");
-
-  in.weight_mode = PF_FIT_WEIGHT_SIGMA;
-  CHECK(pf_fit(&in, out.data(), out.size()) == PF_ERR_NOT_IMPLEMENTED,
-        "absolute sigma mode accepted");
-  in.weight_mode = PF_FIT_WEIGHT_COMMON_SCALE;
-  CHECK(pf_fit(&in, out.data(), out.size()) == PF_ERR_NOT_IMPLEMENTED,
-        "common-scale mode accepted");
-  in.weight_mode = 3;
-  CHECK(pf_fit(&in, out.data(), out.size()) == PF_ERR_INVALID_ARG,
-        "unknown weight mode rejected");
-  in.weight_mode = PF_FIT_WEIGHT_NONE;
-
-  double gaussian_starts[] = {0.0, 2.0, 1.0, 0.5};
-  pf_fit_input gaussian = in;
-  gaussian.model = PF_FIT_MODEL_GAUSSIAN;
-  gaussian.k = 4;
-  gaussian.starts = gaussian_starts;
-  gaussian.lower = nullptr;
-  gaussian.upper = nullptr;
-  gaussian.fixed = nullptr;
-  CHECK(pf_fit(&gaussian, out.data(), out.size()) == PF_ERR_NOT_IMPLEMENTED,
-        "gaussian model ID and parameter count accepted");
-
-  double exponential_starts[] = {0.0, 2.0, 1.0};
-  pf_fit_input exponential = in;
-  exponential.model = PF_FIT_MODEL_EXPONENTIAL;
-  exponential.k = 3;
-  exponential.starts = exponential_starts;
-  exponential.lower = nullptr;
-  exponential.upper = nullptr;
-  exponential.fixed = nullptr;
-  CHECK(pf_fit(&exponential, out.data(), out.size()) == PF_ERR_NOT_IMPLEMENTED,
-        "exponential model ID and parameter count accepted");
-  exponential_starts[2] = 0.0;
-  CHECK(pf_fit(&exponential, out.data(), out.size()) == PF_ERR_INVALID_ARG,
-        "exponential tau must be positive");
-  exponential_starts[2] = 1.0;
 
   CHECK(pf_fit(&in, out.data(), required - 1) == PF_ERR_INVALID_ARG,
         "short result buffer rejected");
@@ -124,6 +85,18 @@ int main() {
         "unknown model rejected");
   CHECK(unchanged(out, sentinel), "invalid model leaves output untouched");
   in = valid_linear_input(x, y, w, starts);
+
+  in.n_starts = 2;
+  CHECK(pf_fit(&in, out.data(), out.size()) == PF_ERR_INVALID_ARG,
+        "ABI v2 rejects unsupported multistart input");
+  CHECK(unchanged(out, sentinel), "invalid start count leaves output untouched");
+  in.n_starts = 1;
+
+  in.weight_mode = 3;
+  CHECK(pf_fit(&in, out.data(), out.size()) == PF_ERR_INVALID_ARG,
+        "unknown weight mode rejected");
+  CHECK(unchanged(out, sentinel), "invalid weight mode leaves output untouched");
+  in.weight_mode = PF_FIT_WEIGHT_NONE;
 
   w[2] = 0.0;
   CHECK(pf_fit(&in, out.data(), out.size()) == PF_ERR_INVALID_ARG,
@@ -148,12 +121,13 @@ int main() {
   in.starts = outside_starts;
   CHECK(pf_fit(&in, out.data(), out.size()) == PF_ERR_INVALID_ARG,
         "initial parameters must respect bounds");
+  CHECK(unchanged(out, sentinel), "invalid bounds leave output untouched");
 
   CHECK(pf_fit(nullptr, out.data(), out.size()) == PF_ERR_INVALID_ARG,
         "null request rejected");
   CHECK(pf_fit(&in, nullptr, out.size()) == PF_ERR_INVALID_ARG,
         "null result buffer rejected");
 
-  if (failures == 0) std::puts("OK: ABI v2 tests passed");
+  if (failures == 0) std::puts("OK: ABI v2 validation tests passed");
   return failures == 0 ? 0 : 1;
 }

@@ -36,15 +36,15 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
 - [x] Documentar algoritmo, tolerâncias, convenção de `cost`/`rss` e campos de
   incerteza indisponíveis no cabeçalho e README nativo.
 
-## [ ] 4. Implementar solver Ceres/Eigen (R2, R3)
+## [x] 4. Implementar solver Ceres/Eigen (R2, R3)
 
-- [ ] Criar residual autodiff para cada modelo e suportar parâmetros fixos e
+- [x] Criar residual autodiff para cada modelo e suportar parâmetros fixos e
   limites no espaço físico.
-- [ ] Configurar LM/DENSE_QR, uma thread, tolerâncias explícitas e ausência de
+- [x] Configurar LM/DENSE_QR, uma thread, tolerâncias explícitas e ausência de
   fast-math; preservar versões fixas existentes.
-- [ ] Aplicar include e sigma corretamente; calcular métricas e mapear estados
+- [x] Aplicar include e sigma corretamente; calcular métricas e mapear estados
   Ceres para o contrato sem converter erro ausente em zero.
-- [ ] Implementar posto/condição/covariância local conforme critérios definidos,
+- [x] Implementar posto/condição/covariância local conforme critérios definidos,
   ou emitir aviso e omitir incerteza quando não estimável.
 
 ## [ ] 5. Casos dourados pré-declarados (R4)

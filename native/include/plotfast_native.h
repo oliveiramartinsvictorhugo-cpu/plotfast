@@ -19,7 +19,7 @@
  *   de build daquele projeto, que não está neste repositório. A ABI v2 abaixo
  *   é um contrato novo do PlotFast, não uma cópia do kernel. `pf_fit` já valida
  *   a estrutura/entrada, mas a implementação numérica com Ceres/Eigen fica na
- *   Tarefa 4 da Fase 1.
+ *   implementação do solver da Fase 1.
  */
 
 #ifndef PLOTFAST_NATIVE_H
@@ -116,9 +116,9 @@ void pf_job_free(pf_job* job);
 /* ========================================================================= */
 /* 2. Contrato C do solver de ajuste — ABI v2.                               */
 /*                                                                           */
-/* Implementação numérica fica na Tarefa 4. Esta fronteira define três       */
-/* modelos escalares iniciais, pesos residuais, limites, parâmetros fixos,   */
-/* opções e layout único de resultado; não copia código do protótipo legado. */
+/* Implementação Ceres/Eigen atende três modelos escalares iniciais. Esta    */
+/* fronteira define pesos residuais, limites, parâmetros fixos, opções e    */
+/* layout único de resultado; não copia código do protótipo legado.          */
 /* ========================================================================= */
 
 typedef enum pf_fit_model {
@@ -152,7 +152,7 @@ typedef struct pf_fit_input {
   int32_t model;                 /* pf_fit_model                              */
   int32_t n;                     /* número positivo de pontos compactados     */
   int32_t k;                     /* número total de parâmetros               */
-  int32_t n_starts;              /* positivo; starts tem forma [n_starts][k] */
+  int32_t n_starts;              /* ABI reserva campo; deve ser exatamente 1 */
   const double* x;               /* [n], finito                               */
   const double* y;               /* [n], finito                               */
   const double* w;               /* [n], multiplicador residual > 0          */
@@ -178,14 +178,14 @@ pf_status pf_fit_output_size(int32_t n, int32_t k, size_t* out_size);
  * de y; [8+k+n..8+k+n+k*k) covariância row-major sobre os k parâmetros.
  * Campos indisponíveis de posto/condição/covariância são NaN, nunca zero.
  * Com has_covariance=0, todo o segmento de covariância é NaN; células de
- * parâmetros fixos também são NaN quando a covariância existir.
+ * parâmetros fixos também são NaN quando a covariância existir. Em
+ * common-scale, resíduo numérico relativo ao sinal não produz covariância.
  *
  * `w` multiplica o residual: 1 sem sigma ou 1/sigma. weight_mode distingue
  * nenhum peso, sigma absoluto e escala residual comum estimada. Um ajuste válido
  * sem convergência retorna PF_OK e PF_FIT_NO_CONVERGENCE em out[1]. Entrada
- * inválida retorna PF_ERR_INVALID_ARG, falha interna futura usa
- * PF_ERR_NUMERICAL. Erros não modificam parcialmente `out`. Por enquanto,
- * entrada estruturalmente válida retorna PF_ERR_NOT_IMPLEMENTED sem tocar out.
+ * inválida retorna PF_ERR_INVALID_ARG, falha interna usa PF_ERR_NUMERICAL.
+ * Erros não modificam parcialmente `out`.
  */
 pf_status pf_fit(const pf_fit_input* in, double* out, size_t out_len);
 

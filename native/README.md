@@ -7,7 +7,7 @@ A versão das dependências é fixa (Seção 4) e só muda por PR com ADR. A
 configuração exata (obtenção de Ceres/Eigen, flags de compilação) sai do spike
 F0-3 e do ADR do motor nativo.
 
-## Estado (Spike F0-3 e F1-3, Tarefa 3)
+## Estado (Spike F0-3 e F1-3, Tarefas 3–4)
 
 Interface C, build CMake com Ceres 2.1.0 + Eigen 3.4.0, e **sidecar que emite
 1.000.000 de pontos em frame binário** no stdout.
@@ -17,12 +17,13 @@ native/
   CMakeLists.txt              # build (Ceres 2.1.0 / Eigen 3.4.0, sem fast-math)
   include/plotfast_native.h   # interface C (extern "C"), ABI estável
   include/plotfast_frame.h    # layout do frame binário do sidecar (stdout)
-  src/plotfast_native.cpp     # gerador determinístico + stub de pf_fit
+  src/plotfast_native.cpp     # gerador determinístico + solver Ceres/Eigen
   src/sidecar_main.cpp        # sidecar: frame binário + progresso + saída limpa
   tests/test_generator.cpp    # testes do caminho de dados (CTest: generator)
   tests/test_versions.cpp     # assert das versões fixas (CTest: versions)
   tests/test_frame.cpp        # valida o frame do sidecar (CTest: frame)
   tests/test_fit_abi.cpp      # validação estrutural do ABI de ajuste v2
+  tests/test_fit_solver.cpp   # regressões numéricas dos três modelos
 ```
 
 ### Contrato de ajuste C (ABI v2)
@@ -52,10 +53,16 @@ entradas de parâmetros fixos. `PF_ERR_INVALID_ARG` descreve entrada inválida,
 será um resultado `PF_OK` com status `PF_FIT_NO_CONVERGENCE`. Erros não
 modificam parcialmente o buffer de saída.
 
-O ABI v2 já valida estrutura, comprimentos, finitude, pesos, limites e flags,
-mas uma requisição válida ainda retorna `PF_ERR_NOT_IMPLEMENTED`; o solver
-Ceres real é a Tarefa 4. Os campos de `pf_fit_input` e `PreparedFitRequest`
-foram definidos em conjunto, sem serializar dados científicos como JSON.
+O ABI v2 valida estrutura, comprimentos, finitude, pesos, limites e flags; uma
+requisição válida executa o solver Ceres real. Os três modelos usam autodiff,
+LM/DENSE_QR e uma thread. Parâmetros fixos são blocos constantes e os limites
+são aplicados no espaço físico. A matriz de covariância local é calculada com
+SVD Eigen em espaço de parâmetros livres (corte relativo 1e-10); ela fica
+indisponível em ajuste não convergido, posto incompleto, condição ≥1e8, graus
+de liberdade insuficientes, parâmetro em limite ou modo `none`. Em
+`common-scale`, variância indistinguível do piso numérico também não gera erro
+padrão artificialmente zero. O ABI e `PreparedFitRequest` não serializam os
+arrays científicos como JSON.
 
 ### Protocolo do sidecar (Tarefa 3)
 
@@ -89,8 +96,8 @@ cmake -S native -B native/build && cmake --build native/build && ctest --test-di
 - `include/plotfast_native.h` — fronteira C pura (nenhum tipo C++ no ABI), com
   versão ABI, IDs de modelos, entradas e layout de saída do `pf_fit`.
 - `src/plotfast_native.cpp` — gera N pontos `float64` determinísticos
-  (SplitMix64) com checksum FNV-1a reprodutível; `pf_fit` valida o ABI v2 e
-  permanece stub até a implementação Ceres da Tarefa 4.
+  (SplitMix64) com checksum FNV-1a reprodutível e implementa `pf_fit` sobre
+  Ceres/Eigen, incluindo diagnósticos e covariância local condicionada.
 
 **Proveniência:** o protótipo `plotfast-html/PlotFast.html` embute só o **WASM
 compilado** do kernel e a camada JS que o chama; o `kernel.cpp` original não
