@@ -508,6 +508,19 @@ button:not(.rail-button):not(.rail-toggle):not(.topbar-history button):not(.expl
 .dataset-statistics-grid > div { min-width: 0; }
 .dataset-statistics-grid dt { color: var(--pf-muted); font-size: 10px; }
 .dataset-statistics-grid dd { margin: 1px 0 0; overflow-wrap: anywhere; font-size: 12px; font-variant-numeric: tabular-nums; }
+.table-icon-action { display: grid; width: 30px; min-width: 30px; height: 30px; place-items: center; padding: 0; }
+.table-icon-action[aria-pressed="true"] { color: var(--pf-accent-text); background: var(--pf-accent-soft); }
+.manual-paste-card { display: grid; gap: 10px; margin-top: 12px; padding: 14px; border: 1px solid var(--pf-line); border-radius: 8px; background: var(--pf-panel); }
+.manual-paste-card h3 { margin: 0; font-size: 13px; font-weight: 700; }
+.manual-paste-card > label { display: grid; gap: 5px; color: var(--pf-muted); font-size: 12px; }
+.manual-paste-card textarea { width: 100%; min-height: 88px; padding: 8px; border: 1px solid var(--pf-border); border-radius: 6px; color: var(--pf-ink); background: var(--pf-panel); }
+.manual-paste-card .import-options { display: grid; grid-template-columns: repeat(3, minmax(110px, 1fr)); gap: 8px; align-items: end; }
+.manual-paste-card .import-options label { display: grid; gap: 4px; min-width: 0; }
+.manual-paste-card .import-options select { width: 100%; min-width: 0; }
+.manual-paste-card .import-options .import-header { grid-column: 1 / -1; justify-content: flex-start; }
+@media (max-width: 640px) { .manual-paste-card .import-options { grid-template-columns: 1fr; } }
+.figure-warning { margin: 6px 12px; padding: 7px 10px; border: 1px solid var(--pf-warn); border-radius: 6px; color: var(--pf-warn); background: var(--pf-panel); }
+.figure-error { padding: 20px; color: var(--pf-ink); }
 
 /* Layout de Inicio.dc.html e DRX.dc.html: painéis independentes e roláveis. */
 .dockview-region .dv-content-container, .dockview-region .dv-groupview, .dockview-region .dv-view { min-height: 0; }

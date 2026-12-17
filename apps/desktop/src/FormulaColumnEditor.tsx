@@ -10,6 +10,7 @@ interface Props {
   chunkCount: number;
   revision: number;
   columns: DatasetColumn[];
+  metadataColumns: DatasetColumn[];
   selected: DatasetColumn;
   readOnly: boolean;
   locate(row: number): { chunk: number; row: number } | null;
@@ -21,7 +22,7 @@ interface Props {
 }
 
 export function FormulaColumnEditor(props: Props): React.JSX.Element {
-  const { host, handle, datasetId, rowCount, chunkCount, revision, columns, selected, readOnly, locate, loadChunk, valueAt, formulaEditValue, onHistory, onChanged } = props;
+  const { host, handle, datasetId, rowCount, chunkCount, revision, columns, metadataColumns, selected, readOnly, locate, loadChunk, valueAt, formulaEditValue, onHistory, onChanged } = props;
   const worker = useRef(new FormulaWorkerClient());
   const [expression, setExpression] = useState(selected.formula ?? "");
   const [mode, setMode] = useState<NonNullable<DatasetColumn["formulaMode"]>>(selected.formulaMode ?? "automatic");
@@ -86,8 +87,8 @@ export function FormulaColumnEditor(props: Props): React.JSX.Element {
         const value = preview[row]!;
         edits.push({ chunkIndex: location.chunk, rowIndex: location.row, columnId: selected.id, from: current, to: Number.isFinite(value) ? String(value) : FORMULA_NAN_SENTINEL });
       }
-      const next = columns.map((column) => column.id === selected.id ? { ...column, formula: expression, formulaVersion: FORMULA_VERSION, formulaMode: mode, unit: outputUnit || null, formulaError: previewDiagnostics.join("; ") || null } : column);
-      await host.applyCommand(handle, { kind: "SetFormulaColumn", datasetId, fromColumns: columns, toColumns: next, edits });
+      const next = metadataColumns.map((column) => column.id === selected.id ? { ...column, formula: expression, formulaVersion: FORMULA_VERSION, formulaMode: mode, unit: outputUnit || null, formulaError: previewDiagnostics.join("; ") || null } : column);
+      await host.applyCommand(handle, { kind: "SetFormulaColumn", datasetId, fromColumns: metadataColumns, toColumns: next, edits });
       onHistory(await host.historyState(handle)); await onChanged();
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(false); }
@@ -96,7 +97,7 @@ export function FormulaColumnEditor(props: Props): React.JSX.Element {
   const sample = preview === null ? "" : [...preview.slice(0, 8)].map((value) => Number.isFinite(value) ? String(Number(value.toPrecision(6))) : "desconhecido").join(" · ");
   return <fieldset className="formula-editor" disabled={readOnly}>
     <legend>Fórmula vetorial ({FORMULA_VERSION})</legend>
-    <label>Expressão <input value={expression} onChange={(event) => setExpression(event.target.value)} placeholder="abs(column_1) + 2" /></label>
+    <label>Expressão <input value={expression} onChange={(event) => setExpression(event.target.value)} placeholder="col(A) * 10" /></label>
     <label>Unidade de saída <input value={outputUnit} onChange={(event) => setOutputUnit(event.target.value)} placeholder="unidade" /></label>
     <label>Recálculo <select value={mode} onChange={(event) => setMode(event.target.value as typeof mode)}><option value="automatic">Automático</option><option value="manual">Manual</option><option value="locked">Travado</option></select></label>
     <div><button type="button" disabled={busy || selected.dataType !== "numeric" || expression.trim().length === 0} onClick={() => void runPreview()}>{busy ? "Calculando…" : "Pré-visualizar"}</button>

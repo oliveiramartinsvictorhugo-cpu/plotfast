@@ -133,7 +133,7 @@ export function TextImportWizard({ host, handle, readOnly, onImported, onImportE
       {file !== null && <span className="import-file-name">{file.name}</span>}
     </div>
     </div>
-    <label>Colar CSV, TSV ou TXT<textarea rows={4} value={pastedText} onChange={(event) => {
+    <div className="manual-paste-card"><h3>Colar dados manualmente</h3><label>CSV, TSV ou TXT<textarea rows={4} value={pastedText} onChange={(event) => {
       const text = event.target.value;
       setPastedText(text);
       setFile(text.length > 0 ? { ...pastedTextFile(text), path: null } : null);
@@ -143,7 +143,7 @@ export function TextImportWizard({ host, handle, readOnly, onImported, onImportE
       <label>Delimitador<select value={settings.delimiter} onChange={(e) => setSettings({ ...settings, delimiter: e.target.value as TextImportSettings["delimiter"] })}><option value="auto">Automático</option><option value=",">Vírgula</option><option value=";">Ponto e vírgula</option><option value="	">Tabulação</option></select></label>
       <label>Decimal<select value={settings.decimalSeparator} onChange={(e) => setSettings({ ...settings, decimalSeparator: e.target.value as TextImportSettings["decimalSeparator"] })}><option value=".">Ponto</option><option value=",">Vírgula</option></select></label>
       <label className="import-header"><input type="checkbox" checked={settings.headerLine !== null} onChange={(e) => setSettings({ ...settings, headerLine: e.target.checked ? 1 : null })} /> Primeira linha contém cabeçalho</label>
-    </div>
+    </div></div>
     {preview !== null && <>
       <p>{preview.rowCount} linhas · {preview.columns.length} colunas · {preview.encoding} · {preview.delimiter === "\t" ? "tab" : preview.delimiter}</p>
       {preview.errors.length > 0 && <ul className="import-errors" role="alert">{preview.errors.map((item, index) => <li key={index}>Linha {item.line}, coluna {item.column}: {item.message}</li>)}</ul>}

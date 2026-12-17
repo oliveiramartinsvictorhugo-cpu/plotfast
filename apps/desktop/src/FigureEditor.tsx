@@ -37,6 +37,7 @@ export function FigureEditor({ adapter, onHistoryChange }: {
   const [showBreaks, setShowBreaks] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [exportPreview, setExportPreview] = useState<string | null>(null);
+  const [exportPreviewFormat, setExportPreviewFormat] = useState<"PNG" | "SVG">("PNG");
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
   const scene = useMemo(() => adapter.buildScene(viewport, showBreaks), [adapter, viewport, snapshot.spec, showBreaks]);
   const overlay = useMemo(() => adapter.renderOverlay(scene), [adapter, scene]);
@@ -109,9 +110,23 @@ export function FigureEditor({ adapter, onHistoryChange }: {
       const ownedBytes = new Uint8Array(bytes.byteLength);
       ownedBytes.set(bytes);
       setExportPreview(URL.createObjectURL(new Blob([ownedBytes.buffer], { type: "image/png" })));
+      setExportPreviewFormat("PNG");
+      await adapter.saveExportFile("png", ownedBytes);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
+  }
+
+  async function exportSvg(): Promise<void> {
+    setError(null);
+    try {
+      const bytes = new TextEncoder().encode(adapter.renderExportSvg(scene));
+      if (exportPreview !== null) URL.revokeObjectURL(exportPreview);
+      setExportPreview(URL.createObjectURL(new Blob([bytes.slice().buffer], { type: "image/svg+xml" })));
+      setExportPreviewFormat("SVG");
+      await adapter.saveExportFile("svg", bytes);
+    }
+    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   }
 
   function updatePreferences(update: Partial<HotbarPreferences>): void {
@@ -205,6 +220,7 @@ export function FigureEditor({ adapter, onHistoryChange }: {
           <button type="button" onClick={() => void runHistory("undo")} disabled={!history.canUndo} aria-label="Desfazer">↶</button>
           <button type="button" onClick={() => void runHistory("redo")} disabled={!history.canRedo} aria-label="Refazer">↷</button>
           <button type="button" onClick={() => void exportFigure()}>Exportar PNG</button>
+          <button type="button" onClick={() => void exportSvg()}>Exportar SVG</button>
           <button type="button" onClick={() => setCustomizing((value) => !value)} aria-expanded={customizing}>Personalizar barra</button>
           <button type="button" aria-pressed={showBreaks} onClick={() => setShowBreaks((value) => !value)}>Sem quebra</button>
           <button type="button" aria-pressed={preferences.showHotbar} onClick={() => updatePreferences({ showHotbar: !preferences.showHotbar })}>{preferences.showHotbar ? "Ocultar barra" : "Mostrar barra"}</button>
@@ -220,6 +236,8 @@ export function FigureEditor({ adapter, onHistoryChange }: {
           </select></label>}
         </div>
       </header>
+      {adapter.controller.loadWarning && <p className="figure-warning" role="alert">{adapter.controller.loadWarning}</p>}
+      {scene.preflight.filter((issue) => issue.severity === "warning").map((issue, index) => <p className="figure-warning" role="status" key={`${issue.seriesId ?? issue.axisId ?? "scene"}-${index}`}>{issue.message}</p>)}
       {customizing && (
         <fieldset className="hotbar-customizer">
           <legend>Ferramentas visíveis (preferências deste dispositivo)</legend>
@@ -307,7 +325,7 @@ export function FigureEditor({ adapter, onHistoryChange }: {
       {error !== null && <p className="error" role="alert">Erro na figura: {error}</p>}
       {exportPreview !== null && (
         <figure className="png-export-preview">
-          <figcaption>Prévia PNG renderizada pelo núcleo Tauri</figcaption>
+          <figcaption>Prévia {exportPreviewFormat} da figura</figcaption>
           <img src={exportPreview} alt="Prévia exportada da figura DRX sintética" />
         </figure>
       )}

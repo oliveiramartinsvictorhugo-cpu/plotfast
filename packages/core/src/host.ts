@@ -150,6 +150,7 @@ export type PngExportRequest = Readonly<{
 /** Narrow binary export boundary implemented by Tauri and isolated host fakes. */
 export interface PngExportHost {
   exportPng(request: PngExportRequest): Promise<Uint8Array>;
+  saveExportFile?(format: "png" | "svg", bytes: Uint8Array): Promise<string | null>;
 }
 
 // --- Erros tipados da abertura (R3.3) --------------------------------------

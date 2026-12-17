@@ -162,6 +162,21 @@ impl ProjectRegistry {
         Ok(())
     }
 
+    /// Consolida todos os projetos antes de fechar a janela principal.
+    pub fn close_all_projects(&self) -> Result<(), OpenError> {
+        let handles: Vec<ProjectHandle> = self
+            .open
+            .lock()
+            .expect("mutex do registro envenenado")
+            .keys()
+            .cloned()
+            .collect();
+        for handle in handles {
+            self.close_project(&handle)?;
+        }
+        Ok(())
+    }
+
     /// Quantidade de projetos abertos no registro (para testes de vazamento).
     pub fn open_count(&self) -> usize {
         self.open
@@ -259,6 +274,36 @@ mod tests {
 
         cleanup(&p1);
         cleanup(&p2);
+    }
+
+    #[test]
+    fn close_all_checkpoints_and_releases_sidecars() {
+        let p1 = tmp("close_all_a");
+        let p2 = tmp("close_all_b");
+        make_project(&p1, PLOTFAST_SCHEMA_VERSION);
+        make_project(&p2, PLOTFAST_SCHEMA_VERSION);
+        let registry = ProjectRegistry::new();
+        let first = registry.open_project(&p1).unwrap();
+        let second = registry.open_project(&p2).unwrap();
+        for handle in [&first.handle, &second.handle] {
+            registry.get(handle).unwrap().with_conn(|conn| {
+                conn.execute("INSERT INTO sample(id,name) VALUES (?1,'manual')", [handle])
+                    .unwrap();
+            });
+        }
+        registry.close_all_projects().unwrap();
+        assert_eq!(registry.open_count(), 0);
+        for path in [&p1, &p2] {
+            assert!(!std::path::Path::new(&format!("{path}-wal")).exists());
+            assert!(!std::path::Path::new(&format!("{path}-shm")).exists());
+            let conn = rusqlite::Connection::open(path).unwrap();
+            let count: i64 = conn
+                .query_row("SELECT count(*) FROM sample", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(count, 1);
+            drop(conn);
+            cleanup(path);
+        }
     }
 
     #[test]

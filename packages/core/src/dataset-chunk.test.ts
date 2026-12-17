@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeDatasetChunk } from "./dataset-chunk.js";
+import { applyDatasetCellEditsToChunk, decodeDatasetChunk } from "./dataset-chunk.js";
 import type { DatasetColumn } from "./model.js";
 
 describe("decodeDatasetChunk", () => {
@@ -17,5 +17,9 @@ describe("decodeDatasetChunk", () => {
     view.setUint32(offset + 1, 1, true); view.setUint32(offset + 5, 0xffff_ffff, true); bytes.set(new TextEncoder().encode("a"), offset + 9);
     expect(decodeDatasetChunk(bytes.buffer, columns).columns).toEqual([["1.5", null], ["a", null]]);
     expect(decodeDatasetChunk(bytes.buffer, [...columns].reverse()).columns).toEqual([["a", null], ["1.5", null]]);
+    const added: DatasetColumn = { id: "new", nameShort: "C", nameLong: "C", unit: null, comment: null, role: "unassigned", dataType: "numeric", virtual: true, storageIndex: -1 };
+    expect(decodeDatasetChunk(bytes.buffer, [...columns, added]).columns[2]).toEqual([null, null]);
+    const materialized = applyDatasetCellEditsToChunk(bytes.buffer, [...columns, added], [{ chunkIndex: 0, rowIndex: 0, columnId: "new", from: null, to: "42" }], 0);
+    expect(decodeDatasetChunk(materialized, [...columns, added]).columns[2]).toEqual(["42", null]);
   });
 });

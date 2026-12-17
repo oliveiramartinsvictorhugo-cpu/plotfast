@@ -84,14 +84,11 @@ describe("buildScene", () => {
     expect(scene.panels[0]?.xAxis.ticks.every((tick) => Number.isFinite(tick.position))).toBe(true);
   });
 
-  it("rejects missing data, missing columns, and mismatched column lengths", () => {
-    expect(() => buildScene(spec, { resolve: () => undefined }, { width: 400, height: 300 }))
-      .toThrowError(expect.objectContaining({ code: "missing_dataset" }));
+  it("warns about missing data, missing columns, and mismatched column lengths", () => {
+    expect(buildScene(spec, { resolve: () => undefined }, { width: 400, height: 300 }).preflight[0]?.code).toBe("series_unavailable");
     const noY: DatasetResolver = { resolve: () => ({ revision: 1, columns: { xData: new Float32Array(1) } }) };
-    expect(() => buildScene(spec, noY, { width: 400, height: 300 }))
-      .toThrowError(expect.objectContaining({ code: "missing_column" }));
-    expect(() => buildScene(spec, resolverFor(new Float32Array(1), new Float32Array(2)), { width: 400, height: 300 }))
-      .toThrowError(expect.objectContaining({ code: "length_mismatch" }));
+    expect(buildScene(spec, noY, { width: 400, height: 300 }).preflight[0]?.code).toBe("series_unavailable");
+    expect(buildScene(spec, resolverFor(new Float32Array(1), new Float32Array(2)), { width: 400, height: 300 }).preflight[0]?.code).toBe("series_unavailable");
   });
 
   it("validates viewport dimensions and transient domains with typed errors", () => {

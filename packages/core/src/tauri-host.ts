@@ -37,6 +37,7 @@ export interface TauriBridge {
   selectImportPath?(): Promise<string | null>;
   readImportFile?(path: string): Promise<Uint8Array>;
   executeFit?(payload: Uint8Array, signal?: AbortSignal): Promise<Uint8Array>;
+  saveExportFile?(format: "png" | "svg", bytes: Uint8Array): Promise<string | null>;
 }
 
 export function collectChannelBytes(
@@ -131,6 +132,13 @@ const tauriBridge: TauriBridge = {
     return typeof selected === "string" ? selected : null;
   },
   readImportFile: (path) => invokeBytesWithChannel("read_import_file", { path }, "onChunk"),
+  saveExportFile: async (format, bytes) => {
+    const path = await save({ defaultPath: `Figura PlotFast.${format}`, filters: [{ name: format.toUpperCase(), extensions: [format] }] });
+    if (path === null) return null;
+    const destination = path.toLowerCase().endsWith(`.${format}`) ? path : `${path}.${format}`;
+    await invoke("save_export_file", { path: destination, format, bytes: Array.from(bytes) });
+    return destination;
+  },
   executeFit: (payload, signal) => {
     const cancel = () => { void invoke<boolean>("cancel_fit"); };
     signal?.addEventListener("abort", cancel, { once: true });
@@ -247,6 +255,11 @@ export class TauriHost implements PlotFastHost, PngExportHost {
 
   exportPng(request: PngExportRequest): Promise<Uint8Array> {
     return this.bridge.exportPng(request);
+  }
+
+  saveExportFile(format: "png" | "svg", bytes: Uint8Array): Promise<string | null> {
+    if (!this.bridge.saveExportFile) return Promise.reject(new Error("O diálogo de exportação não está configurado."));
+    return this.bridge.saveExportFile(format, bytes);
   }
 
   applyCommand(handle: ProjectHandle, cmd: Command): Promise<CommandResult> {

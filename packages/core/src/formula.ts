@@ -69,6 +69,14 @@ export function compileFormula(expression: string): CompiledFormula {
     } else if (token.kind === "identifier") {
       consume();
       if (current().value === "(") {
+        if (token.value === "col") {
+          consume("(");
+          const column = current();
+          if (column.kind !== "identifier") throw new FormulaSyntaxError("col() exige o nome curto de uma coluna.", column.position);
+          consume(); consume(")");
+          node = { kind: "identifier", name: column.value, position: token.position };
+          depth -= 1; return node;
+        }
         if (!FUNCTIONS.has(token.value)) throw new FormulaSyntaxError(`Função desconhecida: ${token.value}.`, token.position);
         functionCount += 1;
         if (functionCount > FORMULA_LIMITS.maxFunctions) throw new FormulaSyntaxError("Quantidade máxima de funções excedida.", token.position);

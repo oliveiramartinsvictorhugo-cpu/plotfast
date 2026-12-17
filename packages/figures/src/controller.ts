@@ -32,6 +32,7 @@ export type FigureControllerSnapshot = Readonly<{
 
 /** Emits selection intents and persists FigureSpec edits only through reversible host commands. */
 export class FigureController {
+  readonly loadWarning: string | null;
   private spec: FigureSpec;
   private persistedJson: string | null;
   private selectedObjectId: string | null = null;
@@ -44,7 +45,12 @@ export class FigureController {
     this.spec = validateFigureSpec(initialSpec);
     this.initialFigure = validateFigureSpec(initialSpec);
     this.persistedJson = persistedJson;
-    if (persistedJson !== null) this.spec = validateFigureSpec(JSON.parse(persistedJson) as unknown);
+    let warning: string | null = null;
+    if (persistedJson !== null) {
+      try { this.spec = validateFigureSpec(JSON.parse(persistedJson) as unknown); }
+      catch (cause) { warning = `A figura salva está inválida. Uma figura temporária foi aberta: ${cause instanceof Error ? cause.message : String(cause)}`; }
+    }
+    this.loadWarning = warning;
   }
 
   snapshot(): FigureControllerSnapshot {

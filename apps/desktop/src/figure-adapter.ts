@@ -77,13 +77,15 @@ export async function resolveProjectData(host: PlotFastHost, handle: ProjectHand
   for (const [datasetIndex, measurement] of datasets.entries()) {
     const datasetId = measurement.datasetId!;
     const columns = measurement.columns!;
-    const numbers = columns.map((column, index) => ({ column, index })).filter(({ column }) => column.dataType === "numeric");
+    const numbers = columns.map((column, index) => ({ column, index })).filter(({ column }) => column.dataType === "numeric" && !column.hidden);
     if (numbers.length < 2) continue;
     const counts = await host.datasetChunkRowCounts(handle, datasetId);
     const edits = await host.datasetCellEdits(handle, datasetId);
     const excludedRows = new Set(edits.filter((edit) => edit.columnId === "__included__" && edit.to === "false")
       .map((edit) => `${edit.chunkIndex}:${edit.rowIndex}`));
     const values = new Map(columns.map((column) => [column.id, [] as number[]]));
+    let globalRow = 0;
+    const hiddenRows = new Set(columns.find((column) => column.hiddenRows)?.hiddenRows ?? []);
     for (const [chunkIndex, _count] of counts.entries()) {
       const raw = await host.readChunk(handle, datasetId, chunkIndex);
       const buffer = applyDatasetCellEditsToChunk(raw, columns, edits, chunkIndex);
@@ -96,9 +98,10 @@ export async function resolveProjectData(host: PlotFastHost, handle: ProjectHand
         }
       }
       for (let row = 0; row < decoded.rowCount; row++) {
-        const excluded = excludedRows.has(`${chunkIndex}:${row}`);
+        const excluded = excludedRows.has(`${chunkIndex}:${row}`) || hiddenRows.has(globalRow + row);
         if (excluded) for (const { column } of numbers) values.get(column.id)![values.get(column.id)!.length - decoded.rowCount + row] = Number.NaN;
       }
+      globalRow += decoded.rowCount;
     }
     const resolvedColumns = Object.fromEntries(numbers.map(({ column }) => [column.id, Float64Array.from(values.get(column.id)!)]));
     resolved.set(datasetId, { revision: measurement.datasetRevision ?? 0, columns: resolvedColumns });
@@ -188,7 +191,9 @@ export class DesktopFigureAdapter {
       resolveProjectData(host, handle),
     ]);
     const stored = await host.figureSpec(handle, data.spec.figureId);
-    if (stored !== null) rehydrateFitDatasets(data.resolver, stored);
+    if (stored !== null) {
+      try { rehydrateFitDatasets(data.resolver, stored); } catch { /* A figura salva será apresentada com aviso pelo controlador. */ }
+    }
     return new DesktopFigureAdapter(host, handle, fonts, stored, data.resolver, data.spec);
   }
 
@@ -215,6 +220,11 @@ export class DesktopFigureAdapter {
       width: Math.round(scene.viewport.width),
       height: Math.round(scene.viewport.height),
     });
+  }
+
+  saveExportFile(format: "png" | "svg", bytes: Uint8Array): Promise<string | null> {
+    if (!this.host.saveExportFile) return Promise.reject(new Error("O salvamento de figuras não está disponível neste host."));
+    return this.host.saveExportFile(format, bytes);
   }
 
   async applyFitResult(datasetId: string, execution: FitExecutionResult, fit: { model: FitModelId; weights: FitWeights; sigmaColumn?: string }): Promise<void> {

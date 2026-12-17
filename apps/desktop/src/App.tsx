@@ -1,6 +1,6 @@
 import { DockviewReact, themeDark, themeLight, type DockviewApi, type DockviewReadyEvent } from "dockview-react";
 import { TauriHost, type HistoryState, type ProjectTree } from "@plotfast/core";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Component, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { StorageLike } from "@plotfast/ui";
 import { FigureEditor } from "./FigureEditor.js";
 import { Icon, type IconName } from "./Icons.js";
@@ -234,7 +234,15 @@ function FigureDockPanel(): React.JSX.Element {
   const { figureAdapter, onHistoryChange } = useWorkspacePanelContext();
   return figureAdapter === null
     ? <EmptyWorkspacePanel title="Gráfico" detail="Abra um projeto em Início para carregar a figura." />
-    : <FigureEditor adapter={figureAdapter} onHistoryChange={onHistoryChange} />;
+    : <FigureErrorBoundary key={figureAdapter.controller.snapshot().spec.figureId}><FigureEditor adapter={figureAdapter} onHistoryChange={onHistoryChange} /></FigureErrorBoundary>;
+}
+
+class FigureErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
+  state = { error: null as string | null };
+  static getDerivedStateFromError(error: unknown): { error: string } { return { error: error instanceof Error ? error.message : String(error) }; }
+  render(): ReactNode {
+    return this.state.error === null ? this.props.children : <section className="figure-error" role="alert"><h2>Não foi possível desenhar esta figura</h2><p>{this.state.error}</p><button type="button" onClick={() => this.setState({ error: null })}>Tentar novamente</button></section>;
+  }
 }
 
 function TableDockPanel(): React.JSX.Element {
@@ -352,7 +360,9 @@ export function App(): React.JSX.Element {
 
   const refreshTree = useCallback(async (): Promise<void> => {
     if (handle === null) return;
-    setTree(await host.projectTree(handle));
+    const [nextTree, nextFigure] = await Promise.all([host.projectTree(handle), DesktopFigureAdapter.open(host, handle)]);
+    setTree(nextTree);
+    setFigureAdapter(nextFigure);
     const currentHistory = await host.historyState(handle);
     setHistory(currentHistory);
   }, [handle]);

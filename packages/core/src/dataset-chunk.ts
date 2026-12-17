@@ -11,15 +11,18 @@ export interface DecodedDatasetChunk {
 export function decodeDatasetChunk(buffer: ArrayBuffer, metadata: readonly DatasetColumn[]): DecodedDatasetChunk {
   const view = new DataView(buffer);
   if (buffer.byteLength < 12 || MAGIC.some((byte, index) => view.getUint8(index) !== byte)
-    || view.getUint16(4, true) !== 1 || view.getUint16(10, true) !== metadata.length) {
+    || view.getUint16(4, true) !== 1) {
     throw new Error("Bloco tabular inválido ou incompatível com os cabeçalhos.");
   }
   const rows = view.getUint32(6, true);
+  const physicalCount = view.getUint16(10, true);
+  const stored = physicalCount === metadata.length ? metadata : metadata.filter((column) => !column.virtual);
+  if (stored.length !== physicalCount) throw new Error("Bloco tabular incompatível com os cabeçalhos físicos.");
   const maskBytes = Math.ceil(rows / 8);
   let offset = 12;
   const decoder = new TextDecoder();
-  const storageOrder = metadata.map((column, index) => ({ column, index })).sort((a, b) => (a.column.storageIndex ?? a.index) - (b.column.storageIndex ?? b.index));
-  const result: (string | null)[][] = Array.from({ length: metadata.length }, () => []);
+  const storageOrder = metadata.map((column, index) => ({ column, index })).filter(({ column }) => stored.includes(column)).sort((a, b) => (a.column.storageIndex ?? a.index) - (b.column.storageIndex ?? b.index));
+  const result: (string | null)[][] = Array.from({ length: metadata.length }, () => Array.from({ length: rows }, () => null));
   for (const { column, index: metadataIndex } of storageOrder) {
     if (offset + 5 > buffer.byteLength) throw new Error("Bloco tabular truncado.");
     const type = view.getUint8(offset);

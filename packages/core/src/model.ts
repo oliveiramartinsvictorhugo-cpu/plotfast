@@ -25,6 +25,11 @@ export interface DatasetColumn {
   dataType: DatasetColumnType;
   width?: number;
   storageIndex?: number;
+    /** Derived table layout; raw chunks retain every imported column. */
+    virtual?: boolean;
+    hidden?: boolean;
+    rowOrder?: number[];
+    hiddenRows?: number[];
   formula?: string | null;
   formulaVersion?: "formula-v1" | null;
   formulaMode?: "automatic" | "manual" | "locked";

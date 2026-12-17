@@ -1,7 +1,8 @@
 import { DataEditor, GridCellKind, type GridCell, type GridColumn, type GridSelection, type Item, type Rectangle } from "@glideapps/glide-data-grid";
-import { decodeDatasetChunk, describeValues, FORMULA_NAN_SENTINEL, type DatasetCellEdit, type DatasetColumn, type DescriptiveStatistics, type HistoryState, type MeasurementNode, type PlotFastHost, type ProjectHandle } from "@plotfast/core";
+import { createManualDataset, decodeDatasetChunk, describeValues, FORMULA_NAN_SENTINEL, type DatasetCellEdit, type DatasetColumn, type DescriptiveStatistics, type HistoryState, type MeasurementNode, type PlotFastHost, type ProjectHandle } from "@plotfast/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormulaColumnEditor } from "./FormulaColumnEditor.js";
+import { Icon } from "./Icons.js";
 
 interface Props {
   host: PlotFastHost;
@@ -24,7 +25,9 @@ export function DatasetTable({ host, handle, readOnly, measurements, preferredDa
   const datasetIdsKey = datasets.map((item) => item.datasetId).join("\u0000");
   const [datasetId, setDatasetId] = useState<string>(datasets[0]?.datasetId ?? "");
   const dataset = datasets.find((item) => item.datasetId === datasetId) ?? datasets[0];
-  const columns = dataset?.columns ?? [];
+  const storageColumns = dataset?.columns ?? [];
+  const rowMetadata = storageColumns.find((column) => column.rowOrder || column.hiddenRows) ?? storageColumns[0];
+  const columns = storageColumns.filter((column) => !column.hidden);
   const [rowCounts, setRowCounts] = useState<number[]>([]);
   const [visibleRows, setVisibleRows] = useState<number[]>([]);
   const [search, setSearch] = useState("");
@@ -68,20 +71,25 @@ export function DatasetTable({ host, handle, readOnly, measurements, preferredDa
       if (counts.reduce((sum, count) => sum + count, 0) !== dataset.nRows) throw new Error("Contagem de linhas dos blocos não confere com o dataset.");
       setRowCounts(counts);
       for (const edit of storedEdits) edits.current.set(cellKey(edit.chunkIndex, edit.rowIndex, edit.columnId), edit.to);
-      setVisibleRows(Array.from({ length: dataset.nRows ?? 0 }, (_, index) => index));
+      const natural = Array.from({ length: dataset.nRows ?? 0 }, (_, index) => index);
+      const order = rowMetadata?.rowOrder;
+      const validOrder = order?.length === natural.length && new Set(order).size === natural.length && order.every((row) => Number.isInteger(row) && row >= 0 && row < natural.length);
+      const hiddenRows = new Set(rowMetadata?.hiddenRows ?? []);
+      setVisibleRows((validOrder ? order : natural).filter((row) => !hiddenRows.has(row)));
       setRevision((value) => value + 1);
     }).catch((cause: unknown) => { if (!cancelled) setError(message(cause)); });
     return () => { cancelled = true; };
-  }, [host, handle, dataset?.datasetId, dataset?.nRows, dataset?.datasetRevision, columns, loaded]);
+  }, [host, handle, dataset?.datasetId, dataset?.nRows, dataset?.datasetRevision, dataset?.columns, loaded]);
 
   const loadChunk = useCallback(async (chunkIndex: number): Promise<void> => {
     if (chunks.current.has(chunkIndex) || pending.current.has(chunkIndex) || handle === null || dataset?.datasetId === null || dataset?.datasetId === undefined) return pending.current.get(chunkIndex);
     const promise = host.readChunk(handle, dataset.datasetId, chunkIndex).then((buffer) => {
-      chunks.current.set(chunkIndex, decodeDatasetChunk(buffer, columns));
+      const decoded = decodeDatasetChunk(buffer, storageColumns);
+      chunks.current.set(chunkIndex, { rowCount: decoded.rowCount, columns: columns.map((column) => decoded.columns[storageColumns.findIndex((item) => item.id === column.id)]!) });
       pending.current.delete(chunkIndex); setRevision((value) => value + 1);
     }).catch((cause: unknown) => { pending.current.delete(chunkIndex); setError(message(cause)); });
     pending.current.set(chunkIndex, promise); return promise;
-  }, [columns, dataset?.datasetId, handle, host]);
+  }, [columns, storageColumns, dataset?.datasetId, handle, host]);
 
   const locate = useCallback((datasetRow: number): { chunk: number; row: number } | null => {
     let low = 0, high = rowCounts.length - 1;
@@ -139,7 +147,9 @@ export function DatasetTable({ host, handle, readOnly, measurements, preferredDa
   const onSearch = async (query: string): Promise<void> => {
     setSearch(query); const needle = query.trim().toLocaleLowerCase();
     if (needle.length > 0) await Promise.all(rowCounts.map((_, index) => loadChunk(index)));
-    setVisibleRows(Array.from({ length: allRows }, (_, index) => index).filter((row) => needle.length === 0 || columns.some((_, col) => (valueAt(row, col) ?? "").toLocaleLowerCase().includes(needle))));
+    const order = rowMetadata?.rowOrder ?? Array.from({ length: allRows }, (_, index) => index);
+    const hiddenRows = new Set(rowMetadata?.hiddenRows ?? []);
+    setVisibleRows(order.filter((row) => !hiddenRows.has(row) && (needle.length === 0 || columns.some((_, col) => (valueAt(row, col) ?? "").toLocaleLowerCase().includes(needle)))));
   };
   const sortedRows = useMemo(() => {
     if (sortColumn === null) return visibleRows;
@@ -156,12 +166,43 @@ export function DatasetTable({ host, handle, readOnly, measurements, preferredDa
   }, [loadChunk, locate, sortedRows, valueAt]);
   const applyColumn = async (patch: Partial<DatasetColumn>): Promise<void> => {
     if (handle === null || dataset?.datasetId === null || dataset?.datasetId === undefined || readOnly) return;
-    const next = columns.map((column, index) => index === selectedColumn ? { ...column, ...patch } : column);
+    const next = storageColumns.map((column) => column.id === columns[selectedColumn]?.id ? { ...column, ...patch } : column);
     try {
-      await host.applyCommand(handle, { kind: "SetDatasetColumns", datasetId: dataset.datasetId, from: columns, to: next });
+      await host.applyCommand(handle, { kind: "SetDatasetColumns", datasetId: dataset.datasetId, from: storageColumns, to: next });
       setStatistics(null);
       onHistory(await host.historyState(handle)); await onChanged();
     } catch (cause) { setError(message(cause)); }
+  };
+
+  const updateStructure = async (to: DatasetColumn[]): Promise<void> => {
+    if (!handle || !dataset?.datasetId || readOnly) return;
+    try { await host.applyCommand(handle, { kind: "SetDatasetColumns", datasetId: dataset.datasetId, from: storageColumns, to }); onHistory(await host.historyState(handle)); await onChanged(); }
+    catch (cause) { setError(message(cause)); }
+  };
+  const addColumn = (): void => {
+    const nextIndex = storageColumns.length + 1;
+    const column: DatasetColumn = { id: crypto.randomUUID(), nameShort: `C${nextIndex}`, nameLong: `Coluna ${nextIndex}`, unit: null, comment: null, role: "unassigned", dataType: "numeric", virtual: true, storageIndex: -nextIndex };
+    void updateStructure([...storageColumns, column]);
+  };
+  const removeColumn = (): void => {
+    if (!selected || columns.length <= 1) return;
+    void updateStructure(storageColumns.map((column) => column.id === selected.id ? { ...column, hidden: true } : column));
+    setSelectedColumn(0);
+  };
+  const moveRow = (offset: -1 | 1): void => {
+    const chosen = sortedRows[gridSelection?.current?.cell[1] ?? -1] ?? maskRow;
+    const order = rowMetadata?.rowOrder ?? Array.from({ length: allRows }, (_, index) => index);
+    const index = order.indexOf(chosen), target = index + offset;
+    if (index < 0 || target < 0 || target >= order.length || !rowMetadata) return;
+    const next = [...order]; [next[index], next[target]] = [next[target]!, next[index]!];
+    setSortColumn(null);
+    void updateStructure(storageColumns.map((column) => column.id === rowMetadata.id ? { ...column, rowOrder: next } : column));
+  };
+  const removeRow = (): void => {
+    const chosen = sortedRows[gridSelection?.current?.cell[1] ?? -1] ?? maskRow;
+    if (!rowMetadata || chosen < 0 || chosen >= allRows) return;
+    const hiddenRows = [...new Set([...(rowMetadata.hiddenRows ?? []), chosen])];
+    void updateStructure(storageColumns.map((column) => column.id === rowMetadata.id ? { ...column, hiddenRows } : column));
   };
 
   const selected = columns[selectedColumn];
@@ -179,7 +220,7 @@ export function DatasetTable({ host, handle, readOnly, measurements, preferredDa
       const selectedVisibleRows = range?.height !== undefined && range.height > 1 && range.width === 1
         ? sortedRows.slice(range.y, range.y + range.height)
         : null;
-      const populationRows = selectedVisibleRows ?? Array.from({ length: allRows }, (_, index) => index);
+      const populationRows = selectedVisibleRows ?? visibleRows;
       const values: (string | null)[] = [], included: boolean[] = [];
       for (const row of populationRows) {
         values.push(formulaEditValue(row, selected.id) === FORMULA_NAN_SENTINEL ? FORMULA_NAN_SENTINEL : valueAt(row, selectedColumn));
@@ -197,15 +238,21 @@ export function DatasetTable({ host, handle, readOnly, measurements, preferredDa
   }, [fallback, loadChunk, locate, page, rowCounts.length, sortedRows]);
   return <section className="dataset-table" aria-label="Tabela de dados">
     <header className="dataset-table-toolbar">
+      <button type="button" className="table-icon-action" aria-label="Nova tabela" title="Nova tabela: cria 100 linhas vazias e duas colunas numéricas para digitação manual." disabled={!handle || readOnly} onClick={() => { if (!handle) return; void createManualDataset(host, handle).then(async (id) => { await onChanged(); setDatasetId(id); onHistory(await host.historyState(handle)); }).catch((cause: unknown) => setError(message(cause))); }}><Icon name="plus" /></button>
+      <button type="button" className="table-icon-action" aria-label="Adicionar coluna" title="Adicionar coluna: cria uma coluna numérica vazia; exemplo: C3 para cálculos ou dados colados." disabled={!loaded || readOnly} onClick={addColumn}><Icon name="plus" /></button>
+      <button type="button" className="table-icon-action" aria-label="Excluir coluna" title="Excluir coluna: oculta a coluna selecionada sem apagar dados brutos; use Desfazer para restaurar." disabled={!loaded || readOnly || columns.length <= 1} onClick={removeColumn}><Icon name="trash" /></button>
+      <button type="button" className="table-icon-action" aria-label="Mover linha para cima" title="Mover linha para cima: altera a ordem visual da linha selecionada; exemplo: linha 4 antes da linha 3." disabled={!loaded || readOnly} onClick={() => moveRow(-1)}><Icon name="up" /></button>
+      <button type="button" className="table-icon-action" aria-label="Mover linha para baixo" title="Mover linha para baixo: altera a ordem visual da linha selecionada; exemplo: linha 3 depois da linha 4." disabled={!loaded || readOnly} onClick={() => moveRow(1)}><Icon name="down" /></button>
+      <button type="button" className="table-icon-action" aria-label="Excluir linha" title="Excluir linha: oculta a linha selecionada sem alterar o arquivo bruto; use Desfazer para restaurar." disabled={!loaded || readOnly} onClick={removeRow}><Icon name="trash" /></button>
       <label>Dataset <select value={dataset?.datasetId ?? ""} onChange={(event) => setDatasetId(event.target.value)}>
         {datasets.map((item) => <option key={item.datasetId} value={item.datasetId!}>{item.id} · {item.nRows} linhas</option>)}
       </select></label>
       <label>Buscar <input value={search} onChange={(event) => { void onSearch(event.target.value).catch((cause: unknown) => setError(message(cause))); }} placeholder="Buscar nas células" /></label>
-      <button type="button" onClick={() => { void Promise.all(rowCounts.map((_, index) => loadChunk(index))).then(() => { setSortDirection((direction) => direction === 1 ? -1 : 1); setSortColumn(selectedColumn); }); }}>Ordenar coluna</button>
-      <button type="button" aria-pressed={freezeColumns > 0} onClick={() => setFreezeColumns((value) => value === 0 ? 1 : 0)}>Congelar primeira coluna</button>
+      <button type="button" className="table-icon-action" aria-label="Ordenar coluna" title="Ordenar coluna: alterna a ordem dos valores da coluna selecionada; exemplo: A crescente ou decrescente." onClick={() => { void Promise.all(rowCounts.map((_, index) => loadChunk(index))).then(() => { setSortDirection((direction) => direction === 1 ? -1 : 1); setSortColumn(selectedColumn); }); }}><Icon name="sort" /></button>
+      <button type="button" className="table-icon-action" aria-label="Congelar primeira coluna" title="Congelar primeira coluna: mantém A visível ao rolar horizontalmente." aria-pressed={freezeColumns > 0} onClick={() => setFreezeColumns((value) => value === 0 ? 1 : 0)}><Icon name="pin" /></button>
       <label>Linha (1–{allRows}) <input type="number" min={1} max={Math.max(1, allRows)} value={maskRow + 1} onChange={(event) => setMaskRow(Math.max(0, Number(event.target.value) - 1))} /></label>
-      <button type="button" disabled={!loaded || readOnly || maskRow >= allRows} onClick={() => { const location = locate(maskRow); if (location === null || !handle || !dataset?.datasetId) return; const key = cellKey(location.chunk, location.row, "__included__"); const current = edits.current.get(key) ?? null; const to = current === "false" ? "true" : "false"; void host.applyCommand(handle, { kind: "EditDatasetCells", datasetId: dataset.datasetId, edits: [{ chunkIndex: location.chunk, rowIndex: location.row, columnId: "__included__", from: current, to }] }).then(async () => { edits.current.set(key, to); setStatistics(null); onHistory(await host.historyState(handle)); await onChanged(); setRevision((value) => value + 1); }).catch((cause: unknown) => setError(message(cause))); }}>{(() => { const location = locate(maskRow); const included = location === null || edits.current.get(cellKey(location.chunk, location.row, "__included__")) !== "false"; return included ? "Excluir ponto" : "Incluir ponto"; })()}</button>
-      <button type="button" aria-pressed={fallback} onClick={() => setFallback((value) => !value)}>Tabela acessível</button>
+      <button type="button" className="table-icon-action" aria-label="Alternar inclusão da linha" title="Alternar inclusão da linha: exclui ou inclui a linha indicada nos cálculos, sem apagar os dados; exemplo: linha 3." disabled={!loaded || readOnly || maskRow >= allRows} onClick={() => { const location = locate(maskRow); if (location === null || !handle || !dataset?.datasetId) return; const key = cellKey(location.chunk, location.row, "__included__"); const current = edits.current.get(key) ?? null; const to = current === "false" ? "true" : "false"; void host.applyCommand(handle, { kind: "EditDatasetCells", datasetId: dataset.datasetId, edits: [{ chunkIndex: location.chunk, rowIndex: location.row, columnId: "__included__", from: current, to }] }).then(async () => { edits.current.set(key, to); setStatistics(null); onHistory(await host.historyState(handle)); await onChanged(); setRevision((value) => value + 1); }).catch((cause: unknown) => setError(message(cause))); }}><Icon name="eye" /></button>
+      <button type="button" className="table-icon-action" aria-label="Tabela acessível" title="Tabela acessível: alterna para uma página HTML de 100 linhas compatível com leitores de tela." aria-pressed={fallback} onClick={() => setFallback((value) => !value)}><Icon name="table" /></button>
     </header>
     {selected && <div className="dataset-column-editor" aria-label="Cabeçalho da coluna selecionada">
       <label>Nome curto <input value={headerDraft.nameShort} disabled={readOnly} onChange={(event) => setHeaderDraft((value) => ({ ...value, nameShort: event.target.value }))} onBlur={() => { if (headerDraft.nameShort.trim()) void applyColumn({ nameShort: headerDraft.nameShort }); }} /></label>
@@ -215,7 +262,7 @@ export function DatasetTable({ host, handle, readOnly, measurements, preferredDa
       <span className="dataset-column-comment">{selected.nameLong || selected.nameShort}{selected.comment ? ` — ${selected.comment}` : ""}</span>
     </div>}
     {selected && loaded && handle && dataset?.datasetId && <FormulaColumnEditor host={host} handle={handle} datasetId={dataset.datasetId}
-      rowCount={allRows} chunkCount={rowCounts.length} revision={dataset.datasetRevision ?? 0} columns={columns} selected={selected} readOnly={readOnly}
+      rowCount={allRows} chunkCount={rowCounts.length} revision={dataset.datasetRevision ?? 0} columns={columns} metadataColumns={storageColumns} selected={selected} readOnly={readOnly}
       locate={locate} loadChunk={loadChunk} valueAt={valueAt} formulaEditValue={formulaEditValue} onHistory={onHistory} onChanged={async () => { setStatistics(null); await onChanged(); }} />}
     {selected?.dataType === "numeric" && loaded && <section className="dataset-statistics" aria-label={`Estatística descritiva da coluna ${selected.nameShort}`}>
       <div className="dataset-statistics-header"><h3>Estatística descritiva · {selected.nameShort}{selected.unit ? ` (${selected.unit})` : ""}</h3>
@@ -243,8 +290,8 @@ export function DatasetTable({ host, handle, readOnly, measurements, preferredDa
         onCellEdited={(cell, value) => { if (value.kind === GridCellKind.Text) void commitEdits([{ row: sortedRows[cell[1]]!, column: cell[0], value: value.data }]).catch((cause: unknown) => setError(message(cause))); }}
         onPaste={(target, values) => { const batch = values.flatMap((row, rowOffset) => row.map((value, colOffset) => ({ row: sortedRows[target[1] + rowOffset], column: target[0] + colOffset, value })).filter((item) => item.row !== undefined && columns[item.column] !== undefined)); void commitEdits(batch).catch((cause: unknown) => setError(message(cause))); return false; }}
         onColumnResize={(column, width) => setWidthOverrides((current) => ({ ...current, [column.id ?? ""]: width }))}
-        onColumnResizeEnd={(_column, width, index) => { if (index >= 0 && handle && dataset?.datasetId && !readOnly) { const next = columns.map((item, i) => i === index ? { ...item, width } : item); void host.applyCommand(handle, { kind: "SetDatasetColumns", datasetId: dataset.datasetId, from: columns, to: next }).then(async () => { onHistory(await host.historyState(handle)); await onChanged(); }).catch((cause: unknown) => setError(message(cause))); } }}
-        onColumnMoved={(from, to) => { const next = [...columns]; const [moved] = next.splice(from, 1); if (moved !== undefined) { next.splice(to, 0, moved); if (handle && dataset?.datasetId) void host.applyCommand(handle, { kind: "SetDatasetColumns", datasetId: dataset.datasetId, from: columns, to: next }).then(async () => { setSelectedColumn(to); onHistory(await host.historyState(handle)); await onChanged(); }).catch((cause: unknown) => setError(message(cause))); } }}
+        onColumnResizeEnd={(_column, width, index) => { if (index >= 0 && columns[index]) void updateStructure(storageColumns.map((item) => item.id === columns[index]!.id ? { ...item, width } : item)); }}
+        onColumnMoved={(from, to) => { const next = [...columns]; const [moved] = next.splice(from, 1); if (moved !== undefined) { next.splice(to, 0, moved); void updateStructure([...next, ...storageColumns.filter((column) => column.hidden)]); setSelectedColumn(to); } }}
         onHeaderClicked={(column) => setSelectedColumn(column)} onHeaderContextMenu={(column) => setSelectedColumn(column)} onGridSelectionChange={(selection) => { setGridSelection(selection); setStatistics(null); if (selection.current) setSelectedColumn(selection.current.cell[0]); }} />
     </div>}
     {fallback && <footer className="dataset-pagination"><button type="button" disabled={page === 0} onClick={() => setPage((value) => Math.max(0, value - 1))}>Anterior</button><span>Página {page + 1} / {Math.max(1, Math.ceil(sortedRows.length / 100))}</span><button type="button" disabled={(page + 1) * 100 >= sortedRows.length} onClick={() => setPage((value) => value + 1)}>Próxima</button></footer>}

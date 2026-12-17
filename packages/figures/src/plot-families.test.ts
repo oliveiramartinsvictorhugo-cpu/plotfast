@@ -47,10 +47,12 @@ describe("generic plot family mappings", () => {
   });
 
   it("preflights missing Z and missing error columns instead of producing empty plots", () => {
-    expect(() => buildScene(spec("heatmap", "missing"), resolver, { width: 640, height: 420 }))
-      .toThrowError(expect.objectContaining({ code: "missing_column" } satisfies Partial<SceneBuildError>));
-    expect(() => buildScene({ ...spec("errorBars"), panels: [{ ...spec("errorBars").panels[0]!, series: [{ ...spec("errorBars").panels[0]!.series[0]!, yErrorColumn: undefined }] }], insets: [] }, resolver, { width: 640, height: 420 }))
-      .toThrowError(expect.objectContaining({ code: "missing_column" } satisfies Partial<SceneBuildError>));
+    const heatmap = buildScene(spec("heatmap", "missing"), resolver, { width: 640, height: 420 });
+    expect(heatmap.panels[0]!.series).toHaveLength(0);
+    expect(heatmap.preflight).toEqual(expect.arrayContaining([expect.objectContaining({ code: "series_unavailable", seriesId: "s" })]));
+    const errors = buildScene({ ...spec("errorBars"), panels: [{ ...spec("errorBars").panels[0]!, series: [{ ...spec("errorBars").panels[0]!.series[0]!, yErrorColumn: undefined }] }], insets: [] }, resolver, { width: 640, height: 420 });
+    expect(errors.panels[0]!.series).toHaveLength(0);
+    expect(errors.preflight).toEqual(expect.arrayContaining([expect.objectContaining({ code: "series_unavailable", seriesId: "s" })]));
   });
 
   it("reports empty families in preflight without substituting zero-valued data", () => {

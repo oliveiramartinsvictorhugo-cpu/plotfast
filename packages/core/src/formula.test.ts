@@ -8,6 +8,7 @@ describe("formula-v1 parser and vector evaluator", () => {
     expect(() => compileFormula("globalThis.fetch('x')")).toThrow(FormulaSyntaxError);
     expect(() => compileFormula("x.constructor")).toThrow(FormulaSyntaxError);
     expect(() => compileFormula("fetch(x)")).toThrow("Função desconhecida");
+    expect([...evaluateFormula("col(A) * 10", { A: new Float64Array([2, 3]) }, 2).values]).toEqual([20, 30]);
   });
 
   it("evaluates vector elementaries, aggregates, neighborhood and missing values", () => {

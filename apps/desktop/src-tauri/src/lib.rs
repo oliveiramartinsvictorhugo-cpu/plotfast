@@ -375,6 +375,30 @@ fn export_png(
     Ok(byte_count)
 }
 
+#[tauri::command]
+fn save_export_file(path: String, format: String, bytes: Vec<u8>) -> Result<(), String> {
+    if !matches!(format.as_str(), "png" | "svg") {
+        return Err("Formato de exportação inválido".into());
+    }
+    let destination = std::path::Path::new(&path);
+    if !destination
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(&format))
+    {
+        return Err("A extensão do arquivo não corresponde ao formato".into());
+    }
+    if bytes.is_empty() || bytes.len() > 256 * 1024 * 1024 {
+        return Err("Tamanho de exportação inválido".into());
+    }
+    if format == "png" && !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("Arquivo PNG inválido".into());
+    }
+    if format == "svg" && !std::str::from_utf8(&bytes).is_ok_and(|text| text.contains("<svg")) {
+        return Err("Arquivo SVG inválido".into());
+    }
+    std::fs::write(destination, bytes).map_err(|error| format!("Falha ao salvar figura: {error}"))
+}
+
 // O armazenamento e a semântica do histórico vivem em history.rs; estes
 // comandos mantêm o handle opaco da conexão quente no registro.
 #[tauri::command]
@@ -469,6 +493,18 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(state::ProjectRegistry::new())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if let Err(error) = window
+                    .app_handle()
+                    .state::<state::ProjectRegistry>()
+                    .close_all_projects()
+                {
+                    eprintln!("Falha ao consolidar projetos antes de fechar: {error}");
+                    api.prevent_close();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             ping,
             execute_fit,
@@ -486,6 +522,7 @@ pub fn run() {
             read_import_file,
             abort_text_import,
             export_png,
+            save_export_file,
             apply_command,
             undo,
             redo,

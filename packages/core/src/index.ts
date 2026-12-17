@@ -66,6 +66,7 @@ export { runHostContract } from "./contract.js";
 export type { ContractSeed, HostFixture, TestApi } from "./contract.js";
 
 export { DATASET_CHUNK_BYTES, DATASET_CHUNK_FORMAT_VERSION, prepareTextImport } from "./text-import.js";
+export { createManualDataset } from "./manual-dataset.js";
 export { applyDatasetCellEditsToChunk, decodeDatasetChunk } from "./dataset-chunk.js";
 export type { DecodedDatasetChunk } from "./dataset-chunk.js";
 export { compileFormula, evaluateFormula, evaluateFormulaGraph, formulaOrder, formulaUnitWarning, FORMULA_LIMITS, FORMULA_VERSION, FORMULA_NAN_SENTINEL, FormulaSyntaxError } from "./formula.js";
