@@ -1,6 +1,6 @@
 import { INITIAL_FIGURE_TOOLS, type FigureToolId } from "@plotfast/figures";
 
-const STORAGE_KEY = "plotfast.desktop.hotbar.v1";
+const STORAGE_KEY = "plotfast.desktop.hotbar.v2";
 const validToolIds = new Set<FigureToolId>(INITIAL_FIGURE_TOOLS.map((tool) => tool.id));
 
 export type HotbarPreferences = Readonly<{
@@ -16,7 +16,7 @@ export const DEFAULT_HOTBAR_PREFERENCES: HotbarPreferences = Object.freeze({
   toolIds: Object.freeze(INITIAL_FIGURE_TOOLS.slice(0, 10).map((tool) => tool.id)),
   position: "left",
   iconSize: "medium",
-  showLabels: true,
+  showLabels: false,
   showHotbar: true,
   shortcuts: Object.freeze({}),
 });

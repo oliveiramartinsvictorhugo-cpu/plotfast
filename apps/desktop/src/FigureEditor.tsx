@@ -1,6 +1,7 @@
 import { INITIAL_FIGURE_TOOLS, type FigureToolId, type SeriesSpec } from "@plotfast/figures";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DesktopFigureAdapter } from "./figure-adapter.js";
+import { Icon, type IconName } from "./Icons.js";
 import type { HistoryState } from "@plotfast/core";
 import {
   DEFAULT_HOTBAR_PREFERENCES,
@@ -25,6 +26,7 @@ export function FigureEditor({ adapter, onHistoryChange }: {
   onHistoryChange?: (history: HistoryState) => void;
 }): React.JSX.Element {
   const stageRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ id: string; x: number; y: number; element: SVGElement; transform: string | null } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [viewport, setViewport] = useState({ width: 820, height: 500, devicePixelRatio: 1 });
   const [snapshot, setSnapshot] = useState(adapter.controller.snapshot());
@@ -157,6 +159,45 @@ export function FigureEditor({ adapter, onHistoryChange }: {
     adapter.controller.selectObject(objectId);
   }
 
+  function startObjectDrag(event: React.PointerEvent<HTMLDivElement>): void {
+    if (event.button !== 0) return;
+    const element = event.target instanceof Element ? event.target.closest<SVGElement>("[id*='--object--']") : null;
+    if (!element) return;
+    const id = element.id.split("--object--").at(-1);
+    if (!id || !snapshot.spec.objects.some((object) => object.id === id)) return;
+    adapter.controller.selectObject(id);
+    dragRef.current = { id, x: event.clientX, y: event.clientY, element, transform: element.getAttribute("transform") };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function moveObjectDrag(event: React.PointerEvent<HTMLDivElement>): void {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    drag.element.setAttribute("transform", `${drag.transform ?? ""} translate(${dx} ${dy})`);
+  }
+
+  function endObjectDrag(event: React.PointerEvent<HTMLDivElement>): void {
+    const drag = dragRef.current;
+    if (!drag) return;
+    dragRef.current = null;
+    if (drag.transform === null) drag.element.removeAttribute("transform");
+    else drag.element.setAttribute("transform", drag.transform);
+    if (event.type === "pointercancel") return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const dx = (event.clientX - drag.x) / bounds.width, dy = (event.clientY - drag.y) / bounds.height;
+    if (Math.abs(dx) + Math.abs(dy) < 0.001) return;
+    const object = snapshot.spec.objects.find((entry) => entry.id === drag.id);
+    if (!object) return;
+    const changes: Record<string, number> = {};
+    if ("x1" in object) {
+      Object.assign(changes, { x1: object.x1 + dx, y1: object.y1 + dy, x2: object.x2 + dx, y2: object.y2 + dy });
+    } else {
+      Object.assign(changes, { x: object.x + dx, y: object.y + dy });
+    }
+    void adapter.controller.updateObject(drag.id, changes).then(refreshHistory).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)));
+  }
+
   return (
     <section className="figure-editor" aria-label="Editor de figura sintética">
       <header className="figure-toolbar">
@@ -209,7 +250,7 @@ export function FigureEditor({ adapter, onHistoryChange }: {
         </fieldset>
       )}
       <div className={`figure-workspace hotbar-${preferences.position}`}>
-        {preferences.showHotbar && <nav className="figure-hotbar" aria-label="Ferramentas do gráfico">
+        {preferences.showHotbar && <nav className={`figure-hotbar${preferences.showLabels ? " show-labels" : ""}`} aria-label="Ferramentas do gráfico">
           {preferences.toolIds.slice(0, showMoreTools ? undefined : 6).map((id) => {
             const tool = INITIAL_FIGURE_TOOLS.find((entry) => entry.id === id);
             if (!tool) return null;
@@ -224,12 +265,12 @@ export function FigureEditor({ adapter, onHistoryChange }: {
                 title={`${tool.label} (${preferences.shortcuts[id] ?? tool.shortcut})${enabled ? "" : " — disponível em etapa futura"}`}
                 onClick={() => void invokeTool(id)}
               >
-                <span className="tool-glyph" aria-hidden="true">{id === "axis-break" ? "⋈" : id === "pointer" ? "↖" : id === "text" ? "T" : id === "arrow" ? "➤" : id === "line" ? "╱" : id === "rectangle" ? "▱" : tool.shortcut}</span>
+                <span className="tool-glyph" aria-hidden="true"><Icon name={({ "axis-break": "break", pointer: "pointer", text: "text", arrow: "arrow", line: "line", rectangle: "rectangle" } as Partial<Record<FigureToolId, IconName>>)[id] ?? "more"} /></span>
                 {preferences.showLabels && <span>{tool.label}</span>}
               </button>
             );
           })}
-          {preferences.toolIds.length > 6 && <button type="button" onClick={() => setShowMoreTools((value) => !value)} aria-expanded={showMoreTools}>{showMoreTools ? "Menos ferramentas" : "Mais ferramentas"}</button>}
+          {preferences.toolIds.length > 6 && <button type="button" title={showMoreTools ? "Menos ferramentas" : "Mais ferramentas"} aria-label={showMoreTools ? "Menos ferramentas" : "Mais ferramentas"} onClick={() => setShowMoreTools((value) => !value)} aria-expanded={showMoreTools}><Icon name="more" /></button>}
         </nav>}
         <div className="figure-main">
           <div
@@ -241,6 +282,10 @@ export function FigureEditor({ adapter, onHistoryChange }: {
             data-selected-object-id={snapshot.selectedObjectId ?? ""}
             onKeyDown={onStageKeyDown}
             onClick={selectObjectFromEvent}
+            onPointerDown={startObjectDrag}
+            onPointerMove={moveObjectDrag}
+            onPointerUp={endObjectDrag}
+            onPointerCancel={endObjectDrag}
           >
             <canvas ref={canvasRef} className="figure-canvas" aria-hidden="true" />
             <div className="figure-svg-overlay" dangerouslySetInnerHTML={{ __html: overlay }} />

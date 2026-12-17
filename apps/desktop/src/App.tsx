@@ -3,6 +3,7 @@ import { TauriHost, type HistoryState, type ProjectTree } from "@plotfast/core";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { StorageLike } from "@plotfast/ui";
 import { FigureEditor } from "./FigureEditor.js";
+import { Icon, type IconName } from "./Icons.js";
 import { AnalysisPanel } from "./AnalysisPanel.js";
 import { TextImportWizard } from "./TextImportWizard.js";
 import { DatasetTable } from "./DatasetTable.js";
@@ -120,20 +121,21 @@ function HomePanel({
   return (
     <section className="home-panel">
       <div className="home-welcome">
-        <span className="eyebrow">AMBIENTE CIENTÍFICO LOCAL</span>
-        <h1>PlotFast Desktop</h1>
-        <p>Organize dados, explore figuras e prepare análises em um único espaço de trabalho.</p>
+        <h1>O que você quer analisar hoje?</h1>
+        <p>Solte o arquivo do equipamento em qualquer lugar da janela: o PlotFast reconhece o formato e abre o gráfico.</p>
       </div>
-      <TextImportWizard host={host} handle={handle} readOnly={readOnly} onImported={onImported} onImportError={onImportError} />
-      <div className="home-card">
-        <h2>Abrir projeto</h2>
+      <div className="home-import-row">
+        <TextImportWizard host={host} handle={handle} readOnly={readOnly} onImported={onImported} onImportError={onImportError} />
+        <aside className="home-before-drop"><h2>ANTES DE SOLTAR</h2><label>Técnica<select defaultValue="auto"><option value="auto">Detectar automaticamente</option><option value="drx">DRX</option></select></label><label>Equipamento<select defaultValue="auto"><option value="auto">Detectar automaticamente</option></select></label><p>O formato é conferido na prévia antes da importação.</p></aside>
+      </div>
+      <div className="home-lower-row"><div className="home-card home-project-card">
+        <div className="home-card-title"><h2>PROJETOS RECENTES</h2><button type="button" disabled={busy} onClick={onChooseProject}>Abrir projeto...</button></div>
         <p>Abra um projeto local <code>.plotfast</code> existente ou crie um novo.</p>
         <form className="open-form" onSubmit={onSubmit}>
           <label htmlFor="project-path">Caminho do projeto</label>
           <div className="project-open-row">
             <input id="project-path" value={path} onChange={(event) => setPath(event.target.value)} required />
             <button type="submit" disabled={busy}>{busy ? "Abrindo…" : "Abrir projeto"}</button>
-            <button type="button" className="project-select-button" disabled={busy} onClick={onChooseProject}>Escolher arquivo…</button>
           </div>
         </form>
         <button type="button" className="create-project-button" disabled={busy} onClick={onCreateProject}>
@@ -141,14 +143,14 @@ function HomePanel({
         </button>
         {error !== null && <p className="error" role="alert">Falha no projeto: {error}</p>}
       </div>
-      <div className="home-modules">
-        <h2>Espaço de trabalho</h2>
+      <div className="home-modules home-card">
+        <h2>MÓDULOS</h2>
         <div className="module-cards">
           <article><span aria-hidden="true">▦</span><strong>Tabela</strong><small>Dados tabulares</small></article>
           <article><span aria-hidden="true">⌁</span><strong>Gráfico</strong><small>Figura científica</small></article>
           <article><span aria-hidden="true">ƒ</span><strong>Análise</strong><small>Ajuste e resultados</small></article>
         </div>
-      </div>
+      </div></div>
     </section>
   );
 }
@@ -389,6 +391,7 @@ export function App(): React.JSX.Element {
       }
     }
     if (!restored) createInitialLayout(event.api);
+    if (event.api.getPanel("inspector") === undefined) addWorkspacePanel(event.api, "inspector");
     const active = event.api.panels.find((panel) => panel.api.isActive)?.id;
     if (active !== undefined && WORKSPACE_PANEL_IDS.includes(active as WorkspacePanelId)) {
       setActivePanelId(active as WorkspacePanelId);
@@ -457,12 +460,12 @@ export function App(): React.JSX.Element {
             title={explorerCollapsed ? "Mostrar explorador" : "Recolher explorador"}
             onClick={() => setExplorerCollapsed((collapsed) => !collapsed)}>{explorerCollapsed ? "☷" : "◧"}</button>
           <div className="rail-divider" />
-          <RailButton label="Início" glyph="⌂" active={activePanelId === "home"} onClick={() => activatePanel("home")} />
-          <RailButton label="Tabela" glyph="▦" active={activePanelId === "table"} onClick={() => activatePanel("table")} />
-          <RailButton label="Gráfico" glyph="⌁" active={activePanelId === "figure"} onClick={() => activatePanel("figure")} />
-          <RailButton label="Análise / Ajuste" glyph="ƒ" active={activePanelId === "analysis"} onClick={() => activatePanel("analysis")} />
+          <RailButton label="Início" glyph="home" active={activePanelId === "home"} onClick={() => activatePanel("home")} />
+          <RailButton label="Tabela" glyph="table" active={activePanelId === "table"} onClick={() => activatePanel("table")} />
+          <RailButton label="Gráfico" glyph="chart" active={activePanelId === "figure"} onClick={() => activatePanel("figure")} />
+          <RailButton label="Análise / Ajuste" glyph="analysis" active={activePanelId === "analysis"} onClick={() => activatePanel("analysis")} />
           <div className="rail-spacer" />
-          <RailButton label="Inspetor" glyph="☷" active={activePanelId === "inspector"} onClick={() => activatePanel("inspector")} />
+          <RailButton label="Inspetor" glyph="panel" active={activePanelId === "inspector"} onClick={() => activatePanel("inspector")} />
         </nav>
 
         <Explorer tree={tree} onOpenFigure={() => activatePanel("figure")} />
@@ -493,10 +496,10 @@ export function App(): React.JSX.Element {
 
 function RailButton({ label, glyph, active, onClick }: {
   label: string;
-  glyph: string;
+  glyph: IconName;
   active: boolean;
   onClick: () => void;
 }): React.JSX.Element {
   return <button type="button" className={`rail-button${active ? " active" : ""}`} aria-label={label}
-    aria-current={active ? "page" : undefined} title={label} onClick={onClick}><span aria-hidden="true">{glyph}</span></button>;
+    aria-current={active ? "page" : undefined} title={label} onClick={onClick}><Icon name={glyph} /></button>;
 }

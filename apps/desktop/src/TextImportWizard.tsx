@@ -122,17 +122,17 @@ export function TextImportWizard({ host, handle, readOnly, onImported, onImportE
         void selectBrowserFile(dropped);
       }
     }}>
-    <h2 id="text-import-title">Importar CSV, TSV ou TXT</h2>
-    <p>O arquivo bruto e seus bytes originais serão preservados no projeto.</p>
+    <div className="import-drop"><span className="import-drop-icon" aria-hidden="true">⇧</span><h2 id="text-import-title">Solte aqui os arquivos do equipamento</h2><p>Um arquivo CSV, TSV ou TXT</p>
     <div className="import-file-actions">
       <button type="button" disabled={reading || busy} onClick={() => void chooseFile()}>
-        {reading ? "Lendo arquivo…" : "Escolher arquivo"}
+        {reading ? "Lendo arquivo…" : "Escolher arquivos"}
       </button>
+      <button type="button" onClick={() => void navigator.clipboard.readText().then((text) => { setPastedText(text); setFile(text.length > 0 ? { ...pastedTextFile(text), path: null } : null); }).catch((cause: unknown) => reportError(cause instanceof Error ? cause.message : String(cause)))}>Colar da área de transferência</button>
       {!host.nativeFileDialog && <input ref={browserInput} type="file" accept=".csv,.tsv,.txt,text/plain,text/csv"
         aria-label="Arquivo de texto" onChange={(event) => void selectBrowserFile(event.currentTarget.files?.[0])} />}
       {file !== null && <span className="import-file-name">{file.name}</span>}
     </div>
-    <div className="import-drop">Arraste um arquivo CSV, TSV ou TXT para a janela ou cole os dados abaixo.</div>
+    </div>
     <label>Colar CSV, TSV ou TXT<textarea rows={4} value={pastedText} onChange={(event) => {
       const text = event.target.value;
       setPastedText(text);
