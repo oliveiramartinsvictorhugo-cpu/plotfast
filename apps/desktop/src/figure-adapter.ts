@@ -81,6 +81,8 @@ async function resolveProjectData(host: PlotFastHost, handle: ProjectHandle): Pr
     if (numbers.length < 2) continue;
     const counts = await host.datasetChunkRowCounts(handle, datasetId);
     const edits = await host.datasetCellEdits(handle, datasetId);
+    const excludedRows = new Set(edits.filter((edit) => edit.columnId === "__included__" && edit.to === "false")
+      .map((edit) => `${edit.chunkIndex}:${edit.rowIndex}`));
     const values = new Map(columns.map((column) => [column.id, [] as number[]]));
     for (const [chunkIndex, _count] of counts.entries()) {
       const raw = await host.readChunk(handle, datasetId, chunkIndex);
@@ -94,7 +96,7 @@ async function resolveProjectData(host: PlotFastHost, handle: ProjectHandle): Pr
         }
       }
       for (let row = 0; row < decoded.rowCount; row++) {
-        const excluded = edits.some((edit) => edit.chunkIndex === chunkIndex && edit.rowIndex === row && edit.columnId === "__included__" && edit.to === "false");
+        const excluded = excludedRows.has(`${chunkIndex}:${row}`);
         if (excluded) for (const { column } of numbers) values.get(column.id)![values.get(column.id)!.length - decoded.rowCount + row] = Number.NaN;
       }
     }

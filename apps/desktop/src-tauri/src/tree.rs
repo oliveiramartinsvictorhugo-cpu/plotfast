@@ -148,11 +148,17 @@ fn measurement_from_row(row: &rusqlite::Row<'_>) -> Result<MeasurementNode> {
         n_rows: row.get(5)?,
         n_chunks: row.get(6)?,
         dataset_revision: row.get(7)?,
-        columns: columns_json.map(|json| serde_json::from_str(&json).map_err(|error| {
-            rusqlite::Error::FromSqlConversionFailure(
-                8, rusqlite::types::Type::Text, Box::new(error),
-            )
-        })).transpose()?,
+        columns: columns_json
+            .map(|json| {
+                serde_json::from_str(&json).map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        8,
+                        rusqlite::types::Type::Text,
+                        Box::new(error),
+                    )
+                })
+            })
+            .transpose()?,
         has_inclusion_mask: row.get(9)?,
     })
 }
@@ -181,13 +187,26 @@ pub fn read_dataset_chunk(
 
 pub fn read_dataset_chunk_row_counts(conn: &Connection, dataset_id: &str) -> Result<Vec<u32>> {
     let mut statement = conn.prepare("SELECT chunk_index,substr(bytes,7,4) FROM dataset_chunk WHERE dataset_id=?1 ORDER BY chunk_index")?;
-    let rows = statement.query_map([dataset_id], |row| {
-        let index: i64 = row.get(0)?;
-        let bytes: Vec<u8> = row.get(1)?;
-        if bytes.len() != 4 || index < 0 { return Err(rusqlite::Error::InvalidQuery); }
-        Ok((index as usize, u32::from_le_bytes(bytes.try_into().unwrap())))
-    })?.collect::<rusqlite::Result<Vec<_>>>()?;
-    if rows.iter().enumerate().any(|(index, (actual, _))| index != *actual) { return Err(rusqlite::Error::InvalidQuery); }
+    let rows = statement
+        .query_map([dataset_id], |row| {
+            let index: i64 = row.get(0)?;
+            let bytes: Vec<u8> = row.get(1)?;
+            if bytes.len() != 4 || index < 0 {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            Ok((
+                index as usize,
+                u32::from_le_bytes(bytes.try_into().unwrap()),
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if rows
+        .iter()
+        .enumerate()
+        .any(|(index, (actual, _))| index != *actual)
+    {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
     Ok(rows.into_iter().map(|(_, count)| count).collect())
 }
 

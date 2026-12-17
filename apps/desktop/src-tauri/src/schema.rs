@@ -143,7 +143,9 @@ pub fn create_schema(conn: &Connection) -> Result<()> {
 
 /// Migra esquemas suportados para o formato atual, sem descartar dados.
 pub fn migrate_schema(conn: &mut rusqlite::Connection, from_version: i32) -> Result<()> {
-    if from_version == PLOTFAST_SCHEMA_VERSION { return Ok(()); }
+    if from_version == PLOTFAST_SCHEMA_VERSION {
+        return Ok(());
+    }
     if !(1..PLOTFAST_SCHEMA_VERSION).contains(&from_version) {
         return Err(rusqlite::Error::InvalidParameterName(format!(
             "migração de esquema não suportada: {from_version}"
@@ -154,10 +156,15 @@ pub fn migrate_schema(conn: &mut rusqlite::Connection, from_version: i32) -> Res
     {
         let mut statement = tx.prepare("PRAGMA table_info(dataset)")?;
         let rows = statement.query_map([], |row| row.get::<_, String>(1))?;
-        for row in rows { columns.push(row?); }
+        for row in rows {
+            columns.push(row?);
+        }
     }
     if !columns.iter().any(|column| column == "revision") {
-        tx.execute("ALTER TABLE dataset ADD COLUMN revision INTEGER NOT NULL DEFAULT 1", [])?;
+        tx.execute(
+            "ALTER TABLE dataset ADD COLUMN revision INTEGER NOT NULL DEFAULT 1",
+            [],
+        )?;
     }
     if !columns.iter().any(|column| column == "included_mask") {
         tx.execute("ALTER TABLE dataset ADD COLUMN included_mask BLOB", [])?;
@@ -226,11 +233,18 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("CREATE TABLE dataset(id TEXT PRIMARY KEY, raw_file_id TEXT NOT NULL, importer TEXT NOT NULL, importer_version TEXT NOT NULL, columns_json TEXT NOT NULL, n_rows INTEGER NOT NULL, n_chunks INTEGER NOT NULL, chunk_bytes INTEGER NOT NULL); INSERT INTO dataset VALUES ('d1','r1','legacy','1','[]',2,1,262144); PRAGMA user_version=1;").unwrap();
         migrate_schema(&mut conn, 1).unwrap();
-        let (revision, mask, active): (i64, Option<Vec<u8>>, i64) = conn.query_row(
-            "SELECT revision,included_mask,active FROM dataset WHERE id='d1'", [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        ).unwrap();
+        let (revision, mask, active): (i64, Option<Vec<u8>>, i64) = conn
+            .query_row(
+                "SELECT revision,included_mask,active FROM dataset WHERE id='d1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
         assert_eq!((revision, mask, active), (1, None, 1));
-        assert_eq!(conn.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0)).unwrap(), PLOTFAST_SCHEMA_VERSION);
+        assert_eq!(
+            conn.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))
+                .unwrap(),
+            PLOTFAST_SCHEMA_VERSION
+        );
     }
 }

@@ -47,11 +47,15 @@ pub fn parse_raw_chunk(payload: &[u8]) -> Result<ImportChunkRequest, String> {
     let offset = usize::try_from(u64::from_le_bytes(payload[13..21].try_into().unwrap()))
         .map_err(|_| "offset de bloco excede o limite local")?;
     let data_start = FIXED_HEADER_BYTES + handle_len + session_len;
-    if data_start > payload.len() { return Err("IDs truncados no bloco de importação".into()); }
+    if data_start > payload.len() {
+        return Err("IDs truncados no bloco de importação".into());
+    }
     let handle = std::str::from_utf8(&payload[FIXED_HEADER_BYTES..FIXED_HEADER_BYTES + handle_len])
-        .map_err(|_| "handle UTF-8 inválido")?.to_owned();
+        .map_err(|_| "handle UTF-8 inválido")?
+        .to_owned();
     let session_id = std::str::from_utf8(&payload[FIXED_HEADER_BYTES + handle_len..data_start])
-        .map_err(|_| "ID de sessão UTF-8 inválido")?.to_owned();
+        .map_err(|_| "ID de sessão UTF-8 inválido")?
+        .to_owned();
     Ok(ImportChunkRequest {
         handle,
         session_id,
@@ -63,14 +67,24 @@ pub fn parse_raw_chunk(payload: &[u8]) -> Result<ImportChunkRequest, String> {
 }
 
 pub fn begin(conn: &Connection, session: BeginTextImportSession) -> Result<(), String> {
-    let Command::ImportTextDataset { session_id, size_bytes, n_chunks, .. } = &session.command else {
+    let Command::ImportTextDataset {
+        session_id,
+        size_bytes,
+        n_chunks,
+        ..
+    } = &session.command
+    else {
         return Err("beginTextImport exige ImportTextDataset".into());
     };
     if *size_bytes < 0 || *size_bytes > MAX_RAW_IMPORT_BYTES {
         return Err("arquivo bruto excede o limite de 1 GiB".into());
     }
     if session.chunk_sizes.len() as i64 != *n_chunks
-        || session.chunk_sizes.iter().any(|size| *size <= 0 || *size > MAX_CHUNK_BYTES as i64) {
+        || session
+            .chunk_sizes
+            .iter()
+            .any(|size| *size <= 0 || *size > MAX_CHUNK_BYTES as i64)
+    {
         return Err("dimensões dos blocos de dataset inválidas".into());
     }
     conn.execute_batch(
@@ -88,7 +102,8 @@ pub fn begin(conn: &Connection, session: BeginTextImportSession) -> Result<(), S
              bytes BLOB NOT NULL,
              PRIMARY KEY(session_id, chunk_index)
          );",
-    ).map_err(|error| error.to_string())?;
+    )
+    .map_err(|error| error.to_string())?;
     conn.execute(
         "INSERT INTO temp.pf_import_stage(session_id,raw_size,raw_content) VALUES (?1,?2,zeroblob(?2))",
         params![session_id, size_bytes],
@@ -98,7 +113,8 @@ pub fn begin(conn: &Connection, session: BeginTextImportSession) -> Result<(), S
             "INSERT INTO temp.pf_import_stage_chunk(session_id,chunk_index,expected_size,bytes)
              VALUES (?1,?2,?3,zeroblob(?3))",
             params![session_id, index as i64, size],
-        ).map_err(|error| error.to_string())?;
+        )
+        .map_err(|error| error.to_string())?;
     }
     Ok(())
 }
@@ -109,7 +125,9 @@ pub fn write_chunk(conn: &Connection, request: ImportChunkRequest) -> Result<(),
     }
     let (table, index, expected, received, rowid) = match request.stream {
         ImportStream::Raw => {
-            if request.chunk_index != 0 { return Err("índice do arquivo bruto deve ser zero".into()); }
+            if request.chunk_index != 0 {
+                return Err("índice do arquivo bruto deve ser zero".into());
+            }
             let (expected, received, rowid) = conn.query_row(
                 "SELECT raw_size,raw_received,rowid FROM temp.pf_import_stage WHERE session_id=?1",
                 [&request.session_id],
@@ -118,58 +136,95 @@ pub fn write_chunk(conn: &Connection, request: ImportChunkRequest) -> Result<(),
             ("pf_import_stage", 0_i64, expected, received, rowid)
         }
         ImportStream::Dataset => {
-            let (expected, received, rowid) = conn.query_row(
-                "SELECT expected_size,received_size,rowid FROM temp.pf_import_stage_chunk
+            let (expected, received, rowid) = conn
+                .query_row(
+                    "SELECT expected_size,received_size,rowid FROM temp.pf_import_stage_chunk
                  WHERE session_id=?1 AND chunk_index=?2",
-                params![request.session_id, request.chunk_index],
-                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?)),
-            ).map_err(|error| error.to_string())?;
-            ("pf_import_stage_chunk", request.chunk_index, expected, received, rowid)
+                    params![request.session_id, request.chunk_index],
+                    |row| {
+                        Ok((
+                            row.get::<_, i64>(0)?,
+                            row.get::<_, i64>(1)?,
+                            row.get::<_, i64>(2)?,
+                        ))
+                    },
+                )
+                .map_err(|error| error.to_string())?;
+            (
+                "pf_import_stage_chunk",
+                request.chunk_index,
+                expected,
+                received,
+                rowid,
+            )
         }
     };
     if request.offset != received as usize
-        || request.offset.saturating_add(request.bytes.len()) > expected as usize {
+        || request.offset.saturating_add(request.bytes.len()) > expected as usize
+    {
         return Err("offset ou tamanho de bloco fora da sessão".into());
     }
     {
-        let column = if table == "pf_import_stage" { "raw_content" } else { "bytes" };
-        let mut blob = conn.blob_open("temp", table, column, rowid, false)
+        let column = if table == "pf_import_stage" {
+            "raw_content"
+        } else {
+            "bytes"
+        };
+        let mut blob = conn
+            .blob_open("temp", table, column, rowid, false)
             .map_err(|error| error.to_string())?;
-        blob.write_all_at(&request.bytes, request.offset).map_err(|error| error.to_string())?;
+        blob.write_all_at(&request.bytes, request.offset)
+            .map_err(|error| error.to_string())?;
     }
     match request.stream {
         ImportStream::Raw => {
-            conn.execute("UPDATE temp.pf_import_stage SET raw_received=raw_received+?1 WHERE session_id=?2",
-                params![request.bytes.len() as i64, request.session_id])
-                .map_err(|error| error.to_string())?;
+            conn.execute(
+                "UPDATE temp.pf_import_stage SET raw_received=raw_received+?1 WHERE session_id=?2",
+                params![request.bytes.len() as i64, request.session_id],
+            )
+            .map_err(|error| error.to_string())?;
         }
         ImportStream::Dataset => {
-            conn.execute("UPDATE temp.pf_import_stage_chunk SET received_size=received_size+?1
+            conn.execute(
+                "UPDATE temp.pf_import_stage_chunk SET received_size=received_size+?1
                           WHERE session_id=?2 AND chunk_index=?3",
-                params![request.bytes.len() as i64, request.session_id, index])
-                .map_err(|error| error.to_string())?;
+                params![request.bytes.len() as i64, request.session_id, index],
+            )
+            .map_err(|error| error.to_string())?;
         }
     }
     Ok(())
 }
 
 pub fn abort(conn: &Connection, session_id: &str) -> Result<(), String> {
-    conn.execute("DELETE FROM temp.pf_import_stage_chunk WHERE session_id=?1", [session_id])
-        .map_err(|error| error.to_string())?;
-    conn.execute("DELETE FROM temp.pf_import_stage WHERE session_id=?1", [session_id])
-        .map_err(|error| error.to_string())?;
+    conn.execute(
+        "DELETE FROM temp.pf_import_stage_chunk WHERE session_id=?1",
+        [session_id],
+    )
+    .map_err(|error| error.to_string())?;
+    conn.execute(
+        "DELETE FROM temp.pf_import_stage WHERE session_id=?1",
+        [session_id],
+    )
+    .map_err(|error| error.to_string())?;
     Ok(())
 }
 
-pub fn is_complete(conn: &Connection, session_id: &str, chunk_count: i64) -> Result<bool, rusqlite::Error> {
+pub fn is_complete(
+    conn: &Connection,
+    session_id: &str,
+    chunk_count: i64,
+) -> Result<bool, rusqlite::Error> {
     let raw_complete: bool = conn.query_row(
         "SELECT raw_size=raw_received FROM temp.pf_import_stage WHERE session_id=?1",
-        [session_id], |row| row.get(0),
+        [session_id],
+        |row| row.get(0),
     )?;
     let (count, incomplete): (i64, i64) = conn.query_row(
         "SELECT count(*),sum(CASE WHEN expected_size<>received_size THEN 1 ELSE 0 END)
          FROM temp.pf_import_stage_chunk WHERE session_id=?1",
-        [session_id], |row| Ok((row.get(0)?, row.get::<_, Option<i64>>(1)?.unwrap_or(0))),
+        [session_id],
+        |row| Ok((row.get(0)?, row.get::<_, Option<i64>>(1)?.unwrap_or(0))),
     )?;
     Ok(raw_complete && count == chunk_count && incomplete == 0)
 }

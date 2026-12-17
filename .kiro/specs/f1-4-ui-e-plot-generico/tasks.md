@@ -100,17 +100,28 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
 - [x] Testar convergência/não convergência, dados insuficientes, fit de cada
   fixture, incerteza ausente e undo/redo em host fake e Host real.
 
-## [ ] 9. Integração, acessibilidade, evidência e entrega (R1–R10)
+## [~] 9. Integração, acessibilidade, evidência e entrega (R1–R10)
 
-- [ ] Fechar estados de abertura, carregamento, projeto somente leitura, vazio,
+- [x] Fechar estados de abertura, carregamento, projeto somente leitura, vazio,
   erro de importação/fórmula/fit e cancelamento sem perda de trabalho.
-- [ ] Testar leitor de tela/teclado, tabela fallback, `Sem quebra`, hotbar,
+- [~] Testar leitor de tela/teclado, tabela fallback, `Sem quebra`, hotbar,
   layout persistido, grade ampla e foco do painel de ajuste.
-- [ ] Validar tema claro/escuro e regressões visuais com os mockups como guia
+- [~] Validar tema claro/escuro e regressões visuais com os mockups como guia
   de composição, sem exigir equivalência de pixel com as imagens.
-- [ ] Rodar `pnpm run typecheck`, `pnpm test`, `cargo fmt --check`,
+- [x] Rodar `pnpm run typecheck`, `pnpm test`, `cargo fmt --check`,
   `cargo clippy --workspace --locked`, `cargo test --workspace --locked`,
   `cargo deny check`, `cmake --build native/build` e CTest; registrar todos os
   resultados, diferenças de plataforma e gates ADR-0002 pendentes.
-- [ ] Atualizar READMEs de UI/desktop e `docs/devlog/AAAA-MM-DD.md`; encerrar a
+- [x] Atualizar READMEs de UI/desktop e `docs/devlog/AAAA-MM-DD.md`; encerrar a
   spec sem afirmar validação científica ou multiplataforma não executada.
+
+## Em aberto
+- A avaliação de leitor de tela/teclado e a medição de desempenho do grid
+  (NVDA, 1M×10 e colagem de 100k linhas) seguem pendentes, conforme F1-1.
+- A revisão visual com projeto de exemplo, incluindo tema claro/escuro e
+  estados reais de cancelamento, não foi concluída nesta execução.
+- Os gates de PDF/`maxDiffPixels`, WKWebView/macOS e WebKitGTK/Linux continuam
+  sem aprovação no ADR-0002.
+
+## Próximo
+- Concluir as validações manuais acima e reavaliar o encerramento da F1-4.

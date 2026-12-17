@@ -6,8 +6,8 @@
 //! o desfazer/refazer e a recuperação entram nas Tarefas 6–8. O webview nunca
 //! fala SQL nem chama `invoke` fora da ponte (requirements.md R2; ADR-0001).
 
-pub mod history;
 pub mod dataset_import;
+pub mod history;
 pub mod png_export;
 pub mod project;
 pub mod recovery;
@@ -15,10 +15,10 @@ pub mod schema;
 pub mod state;
 pub mod tree;
 
-use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::State;
-use tauri::Manager;
 use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::Manager;
+use tauri::State;
 
 static FIT_RUNNING: AtomicBool = AtomicBool::new(false);
 static FIT_CANCELLED: AtomicBool = AtomicBool::new(false);
@@ -26,8 +26,14 @@ static FIT_CANCELLED: AtomicBool = AtomicBool::new(false);
 /// Encaminha o frame PFF2 ao sidecar Ceres configurado e devolve PFR2 cru.
 /// Configure PLOTFAST_FIT_SIDECAR para o executável distribuído junto ao app.
 #[tauri::command]
-fn execute_fit(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
-    if FIT_RUNNING.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+fn execute_fit(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<tauri::ipc::Response, String> {
+    if FIT_RUNNING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
         return Err("já existe um ajuste em execução".into());
     }
     FIT_CANCELLED.store(false, Ordering::SeqCst);
@@ -38,14 +44,30 @@ fn execute_fit(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Resul
     if payload.len() < 56 || &payload[..4] != b"PFF2" {
         return Err("payload PFF2 inválido ou truncado".into());
     }
-    let name = if cfg!(windows) { "plotfast_sidecar.exe" } else { "plotfast_sidecar" };
+    let name = if cfg!(windows) {
+        "plotfast_sidecar.exe"
+    } else {
+        "plotfast_sidecar"
+    };
     let sidecar = if let Some(path) = std::env::var_os("PLOTFAST_FIT_SIDECAR") {
         std::path::PathBuf::from(path)
     } else {
-        app.path().resource_dir().ok().map(|path| path.join(name))
+        app.path()
+            .resource_dir()
+            .ok()
+            .map(|path| path.join(name))
             .filter(|path| path.is_file())
-            .or_else(|| std::env::current_dir().ok().map(|path| path.join("native").join("build").join(name)).filter(|path| path.is_file()))
-            .or_else(|| std::env::current_exe().ok().and_then(|path| path.parent().map(|parent| parent.join(name))))
+            .or_else(|| {
+                std::env::current_dir()
+                    .ok()
+                    .map(|path| path.join("native").join("build").join(name))
+                    .filter(|path| path.is_file())
+            })
+            .or_else(|| {
+                std::env::current_exe()
+                    .ok()
+                    .and_then(|path| path.parent().map(|parent| parent.join(name)))
+            })
             .unwrap_or_else(|| std::path::PathBuf::from(name))
     };
     let mut child = std::process::Command::new(&sidecar)
@@ -54,36 +76,94 @@ fn execute_fit(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Resul
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
-        .map_err(|error| format!("não foi possível iniciar sidecar de ajuste '{}': {error}", sidecar.display()))?;
-    use std::io::Write;
-    child.stdin.take().ok_or_else(|| "stdin do sidecar indisponível".to_string())?
-        .write_all(payload).map_err(|error| format!("falha ao enviar payload ao sidecar: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "não foi possível iniciar sidecar de ajuste '{}': {error}",
+                sidecar.display()
+            )
+        })?;
+    use std::io::{Read, Write};
+    child
+        .stdin
+        .take()
+        .ok_or_else(|| "stdin do sidecar indisponível".to_string())?
+        .write_all(payload)
+        .map_err(|error| format!("falha ao enviar payload ao sidecar: {error}"))?;
+    // Drain both pipes while the solver writes. Waiting before consuming stdout
+    // deadlocks once a residual frame exceeds the operating system pipe buffer.
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "stdout do sidecar indisponível".to_string())?;
+    let stdout_reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stdout.read_to_end(&mut bytes).map(|_| bytes)
+    });
+    let mut stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| "stderr do sidecar indisponível".to_string())?;
+    let stderr_reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stderr.read_to_end(&mut bytes).map(|_| bytes)
+    });
     loop {
         if FIT_CANCELLED.load(Ordering::SeqCst) {
             let _ = child.kill();
             let _ = child.wait();
+            let _ = stdout_reader.join();
+            let _ = stderr_reader.join();
             return Err("cancelled".into());
         }
-        if child.try_wait().map_err(|error| format!("falha ao verificar sidecar: {error}"))?.is_some() { break; }
+        if child
+            .try_wait()
+            .map_err(|error| format!("falha ao verificar sidecar: {error}"))?
+            .is_some()
+        {
+            break;
+        }
         std::thread::sleep(std::time::Duration::from_millis(25));
     }
-    let output = child.wait_with_output().map_err(|error| format!("falha ao aguardar sidecar: {error}"))?;
-    if !output.status.success() {
-        let detail = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("sidecar de ajuste encerrou com {}: {}", output.status, detail.trim()));
+    let status = child
+        .wait()
+        .map_err(|error| format!("falha ao aguardar sidecar: {error}"))?;
+    let stdout = stdout_reader
+        .join()
+        .map_err(|_| "thread de leitura stdout do sidecar falhou".to_string())?
+        .map_err(|error| format!("falha ao ler stdout do sidecar: {error}"))?;
+    let stderr = stderr_reader
+        .join()
+        .map_err(|_| "thread de leitura stderr do sidecar falhou".to_string())?
+        .map_err(|error| format!("falha ao ler stderr do sidecar: {error}"))?;
+    if !status.success() {
+        let detail = String::from_utf8_lossy(&stderr);
+        return Err(format!(
+            "sidecar de ajuste encerrou com {}: {}",
+            status,
+            detail.trim()
+        ));
     }
-    if output.stdout.len() < 12 || &output.stdout[..4] != b"PFR2" {
+    if stdout.len() < 12 || &stdout[..4] != b"PFR2" {
         return Err("sidecar retornou frame PFR2 inválido".into());
     }
-    Ok(tauri::ipc::Response::new(output.stdout))
+    Ok(tauri::ipc::Response::new(stdout))
 }
 
 struct FitRunningGuard;
-impl Drop for FitRunningGuard { fn drop(&mut self) { FIT_RUNNING.store(false, Ordering::SeqCst); } }
+impl Drop for FitRunningGuard {
+    fn drop(&mut self) {
+        FIT_RUNNING.store(false, Ordering::SeqCst);
+    }
+}
 
 #[tauri::command]
 fn cancel_fit() -> bool {
-    if FIT_RUNNING.load(Ordering::SeqCst) { FIT_CANCELLED.store(true, Ordering::SeqCst); true } else { false }
+    if FIT_RUNNING.load(Ordering::SeqCst) {
+        FIT_CANCELLED.store(true, Ordering::SeqCst);
+        true
+    } else {
+        false
+    }
 }
 
 // Reexporta as constantes do formato pelo nível raiz do crate (compat).
@@ -159,14 +239,26 @@ fn dataset_cell_edits(
     handle: String,
     dataset_id: String,
 ) -> Result<Vec<history::DatasetCellEdit>, String> {
-    let hot = state.get(&handle).ok_or_else(|| "projeto não está aberto".to_string())?;
-    hot.with_conn(|conn| history::dataset_cell_edits(conn, &dataset_id).map_err(|error| error.to_string()))
+    let hot = state
+        .get(&handle)
+        .ok_or_else(|| "projeto não está aberto".to_string())?;
+    hot.with_conn(|conn| {
+        history::dataset_cell_edits(conn, &dataset_id).map_err(|error| error.to_string())
+    })
 }
 
 #[tauri::command]
-fn dataset_chunk_row_counts(state: State<'_, state::ProjectRegistry>, handle: String, dataset_id: String) -> Result<Vec<u32>, String> {
-    let hot = state.get(&handle).ok_or_else(|| "projeto não está aberto".to_string())?;
-    hot.with_conn(|conn| tree::read_dataset_chunk_row_counts(conn, &dataset_id).map_err(|error| error.to_string()))
+fn dataset_chunk_row_counts(
+    state: State<'_, state::ProjectRegistry>,
+    handle: String,
+    dataset_id: String,
+) -> Result<Vec<u32>, String> {
+    let hot = state
+        .get(&handle)
+        .ok_or_else(|| "projeto não está aberto".to_string())?;
+    hot.with_conn(|conn| {
+        tree::read_dataset_chunk_row_counts(conn, &dataset_id).map_err(|error| error.to_string())
+    })
 }
 
 #[tauri::command]
@@ -175,8 +267,12 @@ fn begin_text_import(
     handle: String,
     session: dataset_import::BeginTextImportSession,
 ) -> Result<(), String> {
-    let hot = state.get(&handle).ok_or_else(|| "projeto não está aberto".to_string())?;
-    if hot.is_read_only() { return Err("projeto está somente leitura".into()); }
+    let hot = state
+        .get(&handle)
+        .ok_or_else(|| "projeto não está aberto".to_string())?;
+    if hot.is_read_only() {
+        return Err("projeto está somente leitura".into());
+    }
     hot.with_conn(|conn| dataset_import::begin(conn, session))
 }
 
@@ -189,8 +285,12 @@ fn write_import_chunk(
         return Err("bloco de importação exige payload IPC cru".into());
     };
     let chunk = dataset_import::parse_raw_chunk(payload)?;
-    let hot = state.get(&chunk.handle).ok_or_else(|| "projeto não está aberto".to_string())?;
-    if hot.is_read_only() { return Err("projeto está somente leitura".into()); }
+    let hot = state
+        .get(&chunk.handle)
+        .ok_or_else(|| "projeto não está aberto".to_string())?;
+    if hot.is_read_only() {
+        return Err("projeto está somente leitura".into());
+    }
     hot.with_conn(|conn| dataset_import::write_chunk(conn, chunk))
 }
 
@@ -200,7 +300,9 @@ fn abort_text_import(
     handle: String,
     session_id: String,
 ) -> Result<(), String> {
-    let hot = state.get(&handle).ok_or_else(|| "projeto não está aberto".to_string())?;
+    let hot = state
+        .get(&handle)
+        .ok_or_else(|| "projeto não está aberto".to_string())?;
     hot.with_conn(|conn| dataset_import::abort(conn, &session_id))
 }
 

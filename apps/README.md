@@ -1,7 +1,8 @@
-# apps/
+﻿# Aplicativos
 
-Aplicações finais do monorepo. A primeira será `apps/desktop/` — a casca
-**Tauri 2** (núcleo em Rust + interface React/Vite).
+`desktop/` é o aplicativo PlotFast Desktop em Tauri 2 (Rust + React/Vite).
+Consulte [desktop/README.md](./desktop/README.md) para os comandos de build,
+a interface e o sidecar de ajuste.
 
-Esqueleto no marco Q0: ainda sem código. O protótipo de viabilidade do motor
-gráfico vive em `spikes/f0-1-motor-grafico/` e não é a base do app final.
+Os protótipos da Fase 0 em `../spikes/` continuam isolados e não são
+uma dependência do aplicativo final.

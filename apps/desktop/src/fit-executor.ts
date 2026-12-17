@@ -15,6 +15,8 @@ export class FitExecutor {
     if (!xColumn || !yColumn) throw new FitError("invalid-data", "Designe as colunas X e Y na Tabela antes do ajuste.");
     if (weights === "sigma" && !sigmaColumn) throw new FitError("invalid-data", "Ponderação sigma exige uma coluna designada como erro de Y.");
     const [counts, edits] = await Promise.all([this.host.datasetChunkRowCounts(handle, datasetId), this.host.datasetCellEdits(handle, datasetId)]);
+    const excludedRows = new Set(edits.filter((edit) => edit.columnId === "__included__" && edit.to === "false")
+      .map((edit) => `${edit.chunkIndex}:${edit.rowIndex}`));
     const xValues: number[] = [], yValues: number[] = [], sigmaValues: number[] = [], include: number[] = [];
     const xIndex = columns.indexOf(xColumn), yIndex = columns.indexOf(yColumn), sigmaIndex = sigmaColumn ? columns.indexOf(sigmaColumn) : -1;
     for (let chunkIndex = 0; chunkIndex < counts.length; chunkIndex++) {
@@ -23,7 +25,7 @@ export class FitExecutor {
       for (let row = 0; row < decoded.rowCount; row++) {
         const x = Number(decoded.columns[xIndex]?.[row]), y = Number(decoded.columns[yIndex]?.[row]);
         const sigma = sigmaIndex >= 0 ? Number(decoded.columns[sigmaIndex]?.[row]) : Number.NaN;
-        const masked = edits.some((edit) => edit.chunkIndex === chunkIndex && edit.rowIndex === row && edit.columnId === "__included__" && edit.to === "false");
+        const masked = excludedRows.has(`${chunkIndex}:${row}`);
         xValues.push(x); yValues.push(y); sigmaValues.push(sigma);
         include.push(masked || !Number.isFinite(x) || !Number.isFinite(y) || (weights === "sigma" && (!Number.isFinite(sigma) || sigma <= 0)) ? 0 : 1);
       }

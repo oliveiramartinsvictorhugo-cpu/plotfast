@@ -212,7 +212,6 @@ code {
 .object-inspector > label { display: flex; align-items: center; gap: 0.4rem; }
 .object-inspector > label input { min-width: 12rem; }
 .object-row button[aria-pressed="true"] { outline: 2px solid #3574a8; }
-}
 
 .png-export-preview {
   padding: 0.75rem;
