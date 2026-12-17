@@ -101,6 +101,15 @@ export interface FitResult {
   readonly warnings: readonly FitWarning[];
 }
 
+/** Compact solver output returned by a host; arrays follow included-point order. */
+export interface FitExecutionResult {
+  readonly result: FitResult;
+  readonly x: Float64Array;
+  readonly fitted: Float64Array;
+  readonly residuals: Float64Array;
+  readonly progress: number;
+}
+
 export type FitErrorCode =
   | "unsupported-model"
   | "unsupported-version"

@@ -17,6 +17,7 @@ import type {
   ProjectHandle,
   ProjectTree,
 } from "./model.js";
+import type { FitExecutionResult, PreparedFitRequest } from "@plotfast/fit";
 
 export type { ImportChunkStream, ImportTextDatasetCommand, ImportTextDatasetSession } from "./model.js";
 
@@ -202,4 +203,7 @@ export interface PlotFastHost {
 
   // Recuperação.
   recoveryReport(handle: ProjectHandle): Promise<RecoveryReport | null>;
+
+  /** Run a prepared numerical fit without JSON-serializing scientific arrays. */
+  executeFit(request: PreparedFitRequest, options?: { signal?: AbortSignal; onProgress?: (fraction: number) => void }): Promise<FitExecutionResult>;
 }

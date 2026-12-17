@@ -86,18 +86,18 @@ Status: `[ ]` pendente · `[~]` em andamento · `[x]` concluída.
   Q–Q/resíduos. Renderizar em Canvas/SVG e cobrir designações, preflight e
   mapeamentos das colunas X/Y/erro/Z com testes.
 
-## [ ] 8. Executor e painel de ajuste (R8, R9)
+## [x] 8. Executor e painel de ajuste (R8, R9)
 
-- [ ] Criar `FitExecutor` consumindo o contrato público `@plotfast/fit`; mapear
+- [x] Criar `FitExecutor` consumindo o contrato público `@plotfast/fit`; mapear
   dataset X/Y/sigma/máscara para `FitRequest` e `prepareFitRequest`.
-- [ ] Estender `PlotFastHost`/Tauri/sidecar para executar ABI v2 de `pf_fit` com
+- [x] Estender `PlotFastHost`/Tauri/sidecar para executar ABI v2 de `pf_fit` com
   payload científico binário, versão/progresso/cancelamento e erros tipados.
-- [ ] Construir painel com modelos v1.0.0 linear/gaussian/exponential, chutes,
+- [x] Construir painel com modelos v1.0.0 linear/gaussian/exponential, chutes,
   limites/fixos, progresso/estado, parâmetros, cost/RSS, diagnósticos, avisos e
   resíduos.
-- [ ] Exibir resultado transitório e aplicar resultado apenas sob ação do
+- [x] Exibir resultado transitório e aplicar resultado apenas sob ação do
   usuário; salvar análise + curva na figura em um único comando reversível.
-- [ ] Testar convergência/não convergência, dados insuficientes, fit de cada
+- [x] Testar convergência/não convergência, dados insuficientes, fit de cada
   fixture, incerteza ausente e undo/redo em host fake e Host real.
 
 ## [ ] 9. Integração, acessibilidade, evidência e entrega (R1–R10)

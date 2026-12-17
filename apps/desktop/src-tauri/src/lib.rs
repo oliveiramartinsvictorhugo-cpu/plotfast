@@ -17,6 +17,74 @@ pub mod tree;
 
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::State;
+use tauri::Manager;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static FIT_RUNNING: AtomicBool = AtomicBool::new(false);
+static FIT_CANCELLED: AtomicBool = AtomicBool::new(false);
+
+/// Encaminha o frame PFF2 ao sidecar Ceres configurado e devolve PFR2 cru.
+/// Configure PLOTFAST_FIT_SIDECAR para o executável distribuído junto ao app.
+#[tauri::command]
+fn execute_fit(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    if FIT_RUNNING.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        return Err("já existe um ajuste em execução".into());
+    }
+    FIT_CANCELLED.store(false, Ordering::SeqCst);
+    let _running = FitRunningGuard;
+    let tauri::ipc::InvokeBody::Raw(payload) = request.body() else {
+        return Err("ajuste exige payload binário PFF2".into());
+    };
+    if payload.len() < 56 || &payload[..4] != b"PFF2" {
+        return Err("payload PFF2 inválido ou truncado".into());
+    }
+    let name = if cfg!(windows) { "plotfast_sidecar.exe" } else { "plotfast_sidecar" };
+    let sidecar = if let Some(path) = std::env::var_os("PLOTFAST_FIT_SIDECAR") {
+        std::path::PathBuf::from(path)
+    } else {
+        app.path().resource_dir().ok().map(|path| path.join(name))
+            .filter(|path| path.is_file())
+            .or_else(|| std::env::current_dir().ok().map(|path| path.join("native").join("build").join(name)).filter(|path| path.is_file()))
+            .or_else(|| std::env::current_exe().ok().and_then(|path| path.parent().map(|parent| parent.join(name))))
+            .unwrap_or_else(|| std::path::PathBuf::from(name))
+    };
+    let mut child = std::process::Command::new(&sidecar)
+        .arg("--fit-v2")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("não foi possível iniciar sidecar de ajuste '{}': {error}", sidecar.display()))?;
+    use std::io::Write;
+    child.stdin.take().ok_or_else(|| "stdin do sidecar indisponível".to_string())?
+        .write_all(payload).map_err(|error| format!("falha ao enviar payload ao sidecar: {error}"))?;
+    loop {
+        if FIT_CANCELLED.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("cancelled".into());
+        }
+        if child.try_wait().map_err(|error| format!("falha ao verificar sidecar: {error}"))?.is_some() { break; }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    let output = child.wait_with_output().map_err(|error| format!("falha ao aguardar sidecar: {error}"))?;
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("sidecar de ajuste encerrou com {}: {}", output.status, detail.trim()));
+    }
+    if output.stdout.len() < 12 || &output.stdout[..4] != b"PFR2" {
+        return Err("sidecar retornou frame PFR2 inválido".into());
+    }
+    Ok(tauri::ipc::Response::new(output.stdout))
+}
+
+struct FitRunningGuard;
+impl Drop for FitRunningGuard { fn drop(&mut self) { FIT_RUNNING.store(false, Ordering::SeqCst); } }
+
+#[tauri::command]
+fn cancel_fit() -> bool {
+    if FIT_RUNNING.load(Ordering::SeqCst) { FIT_CANCELLED.store(true, Ordering::SeqCst); true } else { false }
+}
 
 // Reexporta as constantes do formato pelo nível raiz do crate (compat).
 pub use schema::{PLOTFAST_APPLICATION_ID, PLOTFAST_SCHEMA_VERSION};
@@ -246,6 +314,8 @@ pub fn run() {
         .manage(state::ProjectRegistry::new())
         .invoke_handler(tauri::generate_handler![
             ping,
+            execute_fit,
+            cancel_fit,
             open_project,
             close_project,
             project_tree,

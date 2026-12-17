@@ -106,6 +106,26 @@ export class FigureController {
     await this.commit(draft);
   }
 
+  async addFitSeries(datasetId: string, curveDatasetId: string, residualDatasetId: string, analysisText: string, analysisRecord: string, domain: [number, number], fittedDomain: [number, number], residualDomain: [number, number]): Promise<void> {
+    const draft = this.copySpec();
+    const sourcePanel = draft.panels.find((panel) => panel.series.some((series) => series.datasetId === datasetId));
+    const source = sourcePanel?.series.find((series) => series.datasetId === datasetId);
+    if (!source || !sourcePanel) throw new Error("Série do dataset não encontrada na figura.");
+    const suffix = `fit-${this.nextObjectId++}`;
+    sourcePanel.series.push({ ...source, id: `${suffix}-curve`, datasetId: curveDatasetId, kind: "line", color: "#cc79a7", lineWidth: 1.8, visible: true });
+    draft.panels.push({
+      id: `${suffix}-residual-panel`,
+      xAxis: { ...sourcePanel.xAxis, id: `${suffix}-x`, domain, autoDomain: true },
+      yAxis: { id: `${suffix}-y`, scale: "linear", domain: residualDomain, autoDomain: true, label: "Resíduo (Y)" },
+      series: [{ ...source, id: `${suffix}-residual`, datasetId: residualDatasetId, kind: "scatter", color: "#009e73", lineWidth: 1.25, visible: true }],
+    });
+    draft.objects.push({ id: `${suffix}-record`, kind: "text", x: 0.04, y: 0.96, text: analysisText, fontSize: 8 });
+    draft.objects.push({ id: `${suffix}-metadata`, kind: "text", x: 0, y: 0, text: analysisRecord, fontSize: 1, visible: false });
+    sourcePanel.yAxis.domain = [Math.min(sourcePanel.yAxis.domain[0], fittedDomain[0]), Math.max(sourcePanel.yAxis.domain[1], fittedDomain[1])];
+    sourcePanel.yAxis.autoDomain = true;
+    await this.commit(draft);
+  }
+
   async addText(text = "Texto"): Promise<string> {
     let id: string;
     do { id = "annotation-" + this.nextObjectId++; }

@@ -209,6 +209,9 @@ importers:
       '@plotfast/figures':
         specifier: workspace:*
         version: link:../../packages/figures
+      '@plotfast/fit':
+        specifier: workspace:*
+        version: link:../../packages/fit
       '@plotfast/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -243,6 +246,9 @@ importers:
 
   packages/core:
     dependencies:
+      '@plotfast/fit':
+        specifier: workspace:*
+        version: link:../fit
       '@tauri-apps/api':
         specifier: ^2.9.0
         version: 2.13.0

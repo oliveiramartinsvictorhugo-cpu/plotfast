@@ -17,6 +17,7 @@
     "@glideapps/glide-data-grid": "6.0.4-alpha24",
     "@plotfast/core": "workspace:*",
     "@plotfast/figures": "workspace:*",
+    "@plotfast/fit": "workspace:*",
     "@plotfast/ui": "workspace:*",
     "@tauri-apps/api": "^2.9.0",
     "dockview-react": "8.11.1",

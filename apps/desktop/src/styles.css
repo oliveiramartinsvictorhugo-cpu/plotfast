@@ -404,6 +404,19 @@ code {
 .dataset-statistics-header input { width: 72px; min-height: 26px; padding: 3px 6px; border: 1px solid var(--pf-border); border-radius: 5px; color: var(--pf-ink); background: var(--pf-panel); font: inherit; }
 .dataset-statistics-header button { min-height: 26px; padding: 3px 9px; border: 1px solid var(--pf-border); border-radius: 5px; color: var(--pf-ink); background: var(--pf-panel); cursor: pointer; }
 .dataset-statistics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px 12px; margin: 0; }
+.analysis-fit-panel { height: 100%; overflow: auto; padding: 14px; color: var(--pf-ink); }
+.analysis-fit-panel > label { display: grid; gap: 4px; margin: 10px 0; }
+.analysis-fit-panel select, .fit-parameters input[type="number"] { min-width: 0; padding: 5px; color: inherit; background: Canvas; border: 1px solid var(--pf-border); border-radius: 4px; }
+.fit-equation { color: var(--pf-muted); font-family: ui-monospace, Consolas, monospace; }
+.fit-parameters fieldset { display: grid; grid-template-columns: repeat(2, minmax(120px, 1fr)); gap: 6px 10px; margin: 8px 0; border: 1px solid var(--pf-border); border-radius: 5px; }
+.fit-parameters label { display: flex; align-items: center; gap: 5px; }
+.fit-parameters label:has(input[type="number"]) { display: grid; align-items: start; font-size: 12px; }
+.fit-parameters input[type="number"] { width: 100%; }
+.fit-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.fit-result { padding: 10px; background: Canvas; border: 1px solid var(--pf-border); border-radius: 6px; }
+.fit-result dl { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 12px; }
+.fit-result dl div { display: flex; justify-content: space-between; gap: 8px; }
+.fit-result dd { margin: 0; }
 .dataset-statistics-grid > div { min-width: 0; }
 .dataset-statistics-grid dt { color: var(--pf-muted); font-size: 10px; }
 .dataset-statistics-grid dd { margin: 1px 0 0; overflow-wrap: anywhere; font-size: 12px; font-variant-numeric: tabular-nums; }

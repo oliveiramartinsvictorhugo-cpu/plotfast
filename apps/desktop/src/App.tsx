@@ -3,6 +3,7 @@ import { TauriHost, type HistoryState, type ProjectTree } from "@plotfast/core";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { StorageLike } from "@plotfast/ui";
 import { FigureEditor } from "./FigureEditor.js";
+import { AnalysisPanel } from "./AnalysisPanel.js";
 import { TextImportWizard } from "./TextImportWizard.js";
 import { DatasetTable } from "./DatasetTable.js";
 import { DesktopFigureAdapter } from "./figure-adapter.js";
@@ -229,7 +230,10 @@ function TableDockPanel(): React.JSX.Element {
 }
 
 function AnalysisDockPanel(): React.JSX.Element {
-  return <EmptyWorkspacePanel title="Análise / Ajuste" detail="O painel será conectado a packages/fit nas etapas de análise." />;
+  const context = useWorkspacePanelContext();
+  const measurements = [...(context.tree?.samples.flatMap((sample) => sample.measurements) ?? []), ...(context.tree?.looseMeasurements ?? [])];
+  return <AnalysisPanel host={host} handle={context.handle} measurements={measurements} adapter={context.figureAdapter}
+    readOnly={context.readOnly} onHistory={context.onHistoryChange} />;
 }
 
 function InspectorDockPanel(): React.JSX.Element {

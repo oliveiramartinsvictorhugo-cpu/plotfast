@@ -1,4 +1,5 @@
 import { applyDatasetCellEditsToChunk, decodeDatasetChunk, type MeasurementNode, type PlotFastHost, type PngExportHost, type SetFigureSpecCommand, type ProjectHandle, type HistoryState } from "@plotfast/core";
+import type { FitExecutionResult, FitModelId, FitWeights } from "@plotfast/fit";
 import {
   FigureController,
   buildScene,
@@ -51,9 +52,9 @@ export const SYNTHETIC_DRX_FIGURE: FigureSpec = {
   }],
 };
 
-type Resolver = { resolve(datasetId: string): { revision: string | number; columns: Record<string, Float64Array> } | undefined };
+type Resolver = { resolve(datasetId: string): { revision: string | number; columns: Record<string, Float64Array> } | undefined; set(datasetId: string, columns: Record<string, Float64Array>): void };
 
-function emptyResolver(): Resolver { return { resolve: (datasetId) => datasetId === DEMO_DATASET_ID ? { revision: "demo-v1", columns: { twoTheta: x, counts: y } } : undefined }; }
+function emptyResolver(): Resolver { const datasets = new Map<string, { revision: string | number; columns: Record<string, Float64Array> }>([[DEMO_DATASET_ID, { revision: "demo-v1", columns: { twoTheta: x, counts: y } }]]); return { resolve: (datasetId) => datasets.get(datasetId), set: (datasetId, columns) => datasets.set(datasetId, { revision: Date.now(), columns }) }; }
 
 function figureIdFor(datasetId: string): string { return `figure-${datasetId.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 80)}`; }
 
@@ -120,7 +121,39 @@ async function resolveProjectData(host: PlotFastHost, handle: ProjectHandle): Pr
   }
   if (panels.length === 0) return { resolver: emptyResolver(), spec: SYNTHETIC_DRX_FIGURE };
   const figureId = figureIdFor(panels[0]!.series[0]!.datasetId);
-  return { resolver: { resolve: (id) => resolved.get(id) }, spec: { schemaVersion: 1, figureId, preset: "custom", page: { width: 180, height: 120, unit: "mm" }, typography: { family: "Arimo", fontSize: 9 }, panels, insets: [], objects: [] } };
+  return { resolver: { resolve: (id) => resolved.get(id), set: (id, columns) => resolved.set(id, { revision: Date.now(), columns }) }, spec: { schemaVersion: 1, figureId, preset: "custom", page: { width: 180, height: 120, unit: "mm" }, typography: { family: "Arimo", fontSize: 9 }, panels, insets: [], objects: [] } };
+}
+
+function rehydrateFitDatasets(resolver: Resolver, persistedJson: string): void {
+  let spec: FigureSpec;
+  try { spec = JSON.parse(persistedJson) as FigureSpec; } catch { return; }
+  for (const object of spec.objects) {
+    if (object.kind !== "text" || object.visible !== false) continue;
+    let record: { version?: number; datasetId?: string; sourceRevision?: string | number; curveDatasetId?: string; residualDatasetId?: string; xColumn?: string; yColumn?: string; sigmaColumn?: string; model?: string; weights?: string; params?: { name: string; value: number }[] };
+    try { record = JSON.parse(object.text) as typeof record; } catch { continue; }
+    if (record.version !== 1 || !record.datasetId || !record.curveDatasetId || !record.residualDatasetId || !record.xColumn || !record.yColumn ||
+      !["linear", "gaussian", "exponential"].includes(record.model ?? "") || !Array.isArray(record.params) ||
+      record.params.some((parameter) => typeof parameter.name !== "string" || !Number.isFinite(parameter.value))) continue;
+    const source = resolver.resolve(record.datasetId);
+    if (!source || source.revision !== record.sourceRevision) continue;
+    const xValues = source.columns[record.xColumn], yValues = source.columns[record.yColumn];
+    if (!xValues || !yValues || xValues.length !== yValues.length) continue;
+    const byName = new Map(record.params.map((parameter) => [parameter.name, parameter.value]));
+    const predict = (x: number): number => record.model === "linear"
+      ? byName.get("intercept")! + byName.get("slope")! * x
+      : record.model === "gaussian"
+        ? byName.get("baseline")! + byName.get("amplitude")! * Math.exp(-0.5 * ((x - byName.get("center")!) / byName.get("sigma")!) ** 2)
+        : byName.get("offset")! + byName.get("amplitude")! * Math.exp(-x / byName.get("tau")!);
+    const x: number[] = [], fitted: number[] = [], residuals: number[] = [];
+    const sigma = record.sigmaColumn ? source.columns[record.sigmaColumn] : undefined;
+    for (let index = 0; index < xValues.length; index++) {
+      const xv = xValues[index]!, yv = yValues[index]!;
+      if (!Number.isFinite(xv) || !Number.isFinite(yv) || (record.weights === "sigma" && (!sigma || !Number.isFinite(sigma[index]) || sigma[index]! <= 0))) continue;
+      const predicted = predict(xv); x.push(xv); fitted.push(predicted); residuals.push(yv - predicted);
+    }
+    resolver.set(record.curveDatasetId, { [record.xColumn]: Float64Array.from(x), [record.yColumn]: Float64Array.from(fitted) });
+    resolver.set(record.residualDatasetId, { [record.xColumn]: Float64Array.from(x), [record.yColumn]: Float64Array.from(residuals) });
+  }
 }
 
 export class DesktopFigureAdapter {
@@ -153,6 +186,7 @@ export class DesktopFigureAdapter {
       resolveProjectData(host, handle),
     ]);
     const stored = await host.figureSpec(handle, data.spec.figureId);
+    if (stored !== null) rehydrateFitDatasets(data.resolver, stored);
     return new DesktopFigureAdapter(host, handle, fonts, stored, data.resolver, data.spec);
   }
 
@@ -179,6 +213,34 @@ export class DesktopFigureAdapter {
       width: Math.round(scene.viewport.width),
       height: Math.round(scene.viewport.height),
     });
+  }
+
+  async applyFitResult(datasetId: string, execution: FitExecutionResult, fit: { model: FitModelId; weights: FitWeights; sigmaColumn?: string }): Promise<void> {
+    const source = this.controller.snapshot().spec.panels.flatMap((panel) => panel.series).find((series) => series.datasetId === datasetId);
+    if (!source) throw new Error("Série do dataset não encontrada na figura.");
+    const curveDatasetId = `${datasetId}-fit-${Date.now()}`;
+    const residualDatasetId = `${curveDatasetId}-residual`;
+    this.resolver.set(curveDatasetId, { [source.xColumn]: execution.x, [source.yColumn]: execution.fitted });
+    this.resolver.set(residualDatasetId, { [source.xColumn]: execution.x, [source.yColumn]: execution.residuals });
+    const result = execution.result;
+    const params = result.params.map(({ name, value }) => `${name}=${value.toPrecision(5)}`).join(", ");
+    const record = `Ajuste ${result.engine.name}; ${params}; RSS=${result.rss?.toPrecision(5) ?? "desconhecido"}`;
+    const analysisRecord = JSON.stringify({ version: 1, datasetId, sourceRevision: this.resolver.resolve(datasetId)?.revision ?? 0,
+      curveDatasetId, residualDatasetId, xColumn: source.xColumn, yColumn: source.yColumn, model: fit.model,
+      weights: fit.weights, ...(fit.sigmaColumn ? { sigmaColumn: fit.sigmaColumn } : {}), params: result.params,
+      cost: result.cost ?? null, rss: result.rss ?? null, engine: result.engine });
+    const x = execution.x;
+    const fitted = execution.fitted;
+    const residuals = execution.residuals;
+    const extent = (values: Float64Array): [number, number] => {
+      let lo = Infinity, hi = -Infinity;
+      for (const value of values) if (Number.isFinite(value)) { lo = Math.min(lo, value); hi = Math.max(hi, value); }
+      if (!Number.isFinite(lo) || !Number.isFinite(hi)) return [0, 1];
+      if (lo === hi) return [lo - 1, hi + 1];
+      const pad = (hi - lo) * 0.05; return [lo - pad, hi + pad];
+    };
+    await this.controller.addFitSeries(datasetId, curveDatasetId, residualDatasetId, record, analysisRecord,
+      extent(x), extent(fitted), extent(residuals));
   }
 
   historyState(): Promise<HistoryState> {

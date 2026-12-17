@@ -16,6 +16,7 @@ import type {
   ProjectTree,
   SampleNode,
 } from "./model.js";
+import type { FitExecutionResult, PreparedFitRequest } from "@plotfast/fit";
 import { applyDatasetCellEditsToChunk } from "./dataset-chunk.js";
 import {
   type Command,
@@ -350,6 +351,55 @@ export class BrowserHost implements PlotFastHost {
 
   async recoveryReport(handle: ProjectHandle): Promise<RecoveryReport | null> {
     return this.get(handle).recovery;
+  }
+
+  async executeFit(request: PreparedFitRequest, options: { signal?: AbortSignal; onProgress?: (fraction: number) => void } = {}): Promise<FitExecutionResult> {
+    if (options.signal?.aborted) throw new Error("cancelled");
+    options.onProgress?.(0.1);
+    const x = request.x.slice();
+    const y = request.y.slice();
+    const params = request.params.map((parameter) => parameter.initial);
+    if (request.model === "linear") {
+      const slopeIndex = request.params.findIndex((parameter) => parameter.name === "slope");
+      const interceptIndex = request.params.findIndex((parameter) => parameter.name === "intercept");
+      const fixedSlope = request.params[slopeIndex]?.fixed ?? false;
+      const fixedIntercept = request.params[interceptIndex]?.fixed ?? false;
+      const mean = (values: Float64Array): number => values.reduce((sum, value) => sum + value, 0) / values.length;
+      if (!fixedSlope || !fixedIntercept) {
+        const mx = mean(x), my = mean(y);
+        let numerator = 0, denominator = 0;
+        for (let index = 0; index < x.length; index++) { numerator += (x[index]! - mx) * (y[index]! - my); denominator += (x[index]! - mx) ** 2; }
+        const slope = denominator > 0 ? numerator / denominator : params[slopeIndex]!;
+        if (!fixedSlope) params[slopeIndex] = Math.min(request.params[slopeIndex]!.upper, Math.max(request.params[slopeIndex]!.lower, slope));
+        if (!fixedIntercept) {
+          const intercept = my - params[slopeIndex]! * mx;
+          params[interceptIndex] = Math.min(request.params[interceptIndex]!.upper, Math.max(request.params[interceptIndex]!.lower, intercept));
+        }
+      }
+    }
+    const fitted = Float64Array.from(x, (value) => request.model === "linear"
+      ? params[0]! + params[1]! * value
+      : request.model === "gaussian"
+        ? params[0]! + params[1]! * Math.exp(-0.5 * ((value - params[2]!) / params[3]!) ** 2)
+        : params[0]! + params[1]! * Math.exp(-value / params[2]!));
+    const residuals = Float64Array.from(y, (value, index) => value - fitted[index]!);
+    let rss = 0, weightedSquares = 0;
+    for (let index = 0; index < residuals.length; index++) { rss += residuals[index]! ** 2; weightedSquares += (residuals[index]! * request.weights[index]!) ** 2; }
+    if (options.signal?.aborted) throw new Error("cancelled");
+    options.onProgress?.(1);
+    return {
+      x, fitted, residuals, progress: 1,
+      result: {
+        status: request.model === "linear" ? "converged" : "no-convergence", engine: { name: "browser-mock", version: "1" }, cost: weightedSquares / 2,
+        rss, weightedRss: weightedSquares,
+        diagnostics: { dof: x.length - params.filter((_value, index) => !request.params[index]!.fixed).length },
+        params: request.params.map((parameter, index) => ({ name: parameter.name, value: params[index]!, fixed: parameter.fixed })),
+        warnings: [
+          ...(request.model === "linear" ? [] : [{ code: "no-convergence" as const, message: "O mock do BrowserHost não otimiza modelos não lineares." }]),
+          { code: "uncertainty-unavailable", message: "Incertezas não são calculadas pelo executor mock do BrowserHost." },
+        ],
+      },
+    };
   }
 
   // --- Auxiliar de teste --------------------------------------------------

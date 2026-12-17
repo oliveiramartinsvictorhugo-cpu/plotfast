@@ -17,6 +17,9 @@ import { PlotFastHostError } from "./host.js";
 import { encodeImportChunkPayload } from "./import-protocol.js";
 import type { ProjectHandle, ProjectTree } from "./model.js";
 import { applyDatasetCellEditsToChunk } from "./dataset-chunk.js";
+import type { FitExecutionResult, PreparedFitRequest } from "@plotfast/fit";
+import { decodeNativeFitResult, encodeNativeFitRequest } from "@plotfast/fit";
+import { FitError } from "@plotfast/fit";
 
 /** Transporte estreito para permitir testar o mapeamento sem inicializar WebView. */
 export interface TauriBridge {
@@ -28,6 +31,7 @@ export interface TauriBridge {
   }): Promise<ArrayBuffer>;
   exportPng(request: PngExportRequest): Promise<Uint8Array>;
   invokeRaw(command: string, payload: Uint8Array): Promise<void>;
+  executeFit?(payload: Uint8Array, signal?: AbortSignal): Promise<Uint8Array>;
 }
 
 const tauriBridge: TauriBridge = {
@@ -69,6 +73,13 @@ const tauriBridge: TauriBridge = {
         .catch(reject);
     }),
   invokeRaw: (command, payload) => invoke<void>(command, payload),
+  executeFit: (payload, signal) => {
+    const cancel = () => { void invoke<boolean>("cancelFit"); };
+    signal?.addEventListener("abort", cancel, { once: true });
+    return invoke<ArrayBuffer>("executeFit", payload as unknown as Record<string, unknown>)
+      .then((buffer) => new Uint8Array(buffer))
+      .finally(() => signal?.removeEventListener("abort", cancel));
+  },
 };
 
 function mapOpenError(error: unknown): never {
@@ -174,5 +185,23 @@ export class TauriHost implements PlotFastHost, PngExportHost {
 
   recoveryReport(handle: ProjectHandle): Promise<RecoveryReport | null> {
     return this.bridge.invoke("recoveryReport", { handle });
+  }
+
+  executeFit(request: PreparedFitRequest, options: { signal?: AbortSignal; onProgress?: (fraction: number) => void } = {}): Promise<FitExecutionResult> {
+    if (options.signal?.aborted) return Promise.reject(new Error("Ajuste cancelado."));
+    options.onProgress?.(0.05);
+    if (!this.bridge.executeFit) return Promise.reject(new Error("A ponte Tauri não oferece transporte binário para ajuste."));
+    options.onProgress?.(0.4);
+    const fit = this.bridge.executeFit(encodeNativeFitRequest(request), options.signal);
+    return fit.then((bytes) => {
+      if (options.signal?.aborted) throw new Error("Ajuste cancelado.");
+      options.onProgress?.(1);
+      return decodeNativeFitResult(bytes, request);
+    }).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      if (options.signal?.aborted || message.includes("cancelled")) throw new FitError("cancelled", "Ajuste cancelado pelo usuário.");
+      if (message.includes("sidecar") || message.includes("PFR2")) throw new FitError("engine-unavailable", message);
+      throw new FitError("engine-failed", message);
+    });
   }
 }
