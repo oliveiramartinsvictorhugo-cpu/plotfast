@@ -112,6 +112,22 @@ export class FigureController {
     await this.commit(draft);
   }
 
+  async updateAxis(axisId: string, changes: Partial<import("./figure-spec.js").AxisSpec>): Promise<void> {
+    const draft = this.copySpec();
+    const axis = [...draft.panels, ...draft.insets.map((inset) => inset.panel)].flatMap((panel) => [panel.xAxis, panel.yAxis]).find((entry) => entry.id === axisId);
+    if (!axis) throw new Error("Eixo inexistente na FigureSpec: " + axisId);
+    Object.assign(axis, changes);
+    await this.commit(draft);
+  }
+
+  async updateSeries(seriesId: string, changes: Partial<import("./figure-spec.js").SeriesSpec>): Promise<void> {
+    const draft = this.copySpec();
+    const series = [...draft.panels, ...draft.insets.map((inset) => inset.panel)].flatMap((panel) => panel.series).find((entry) => entry.id === seriesId);
+    if (!series) throw new Error("Série inexistente na FigureSpec: " + seriesId);
+    Object.assign(series, changes);
+    await this.commit(draft);
+  }
+
   async addFitSeries(datasetId: string, curveDatasetId: string, residualDatasetId: string, analysisText: string, analysisRecord: string, domain: [number, number], fittedDomain: [number, number], residualDomain: [number, number]): Promise<void> {
     const draft = this.copySpec();
     const sourcePanel = draft.panels.find((panel) => panel.series.some((series) => series.datasetId === datasetId));

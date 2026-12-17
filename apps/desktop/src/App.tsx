@@ -1,5 +1,6 @@
 import { DockviewReact, themeDark, themeLight, type DockviewApi, type DockviewReadyEvent } from "dockview-react";
 import { TauriHost, type HistoryState, type ProjectTree } from "@plotfast/core";
+import type { AxisSpec, SeriesSpec } from "@plotfast/figures";
 import { Component, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { StorageLike } from "@plotfast/ui";
 import { FigureEditor } from "./FigureEditor.js";
@@ -165,10 +166,19 @@ function EmptyWorkspacePanel({ title, detail }: { title: string; detail: string 
   );
 }
 
-function InspectorPanel({ tree, figureAdapter }: { tree: ProjectTree | null; figureAdapter: DesktopFigureAdapter | null }): React.JSX.Element {
+function InspectorPanel({ tree, figureAdapter, onHistoryChange, readOnly }: { tree: ProjectTree | null; figureAdapter: DesktopFigureAdapter | null; onHistoryChange: (history: HistoryState) => void; readOnly: boolean }): React.JSX.Element {
   const [tab, setTab] = useState<"series" | "figure" | "objects" | "analysis">("figure");
+  const [error, setError] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<ReturnType<DesktopFigureAdapter["controller"]["snapshot"]> | null>(figureAdapter?.controller.snapshot() ?? null);
   useEffect(() => figureAdapter?.controller.subscribe(setSnapshot), [figureAdapter]);
+  const applyAxis = (id: string, changes: Partial<AxisSpec>): void => {
+    if (!figureAdapter || readOnly) return;
+    void figureAdapter.controller.updateAxis(id, changes).then(async () => onHistoryChange(await figureAdapter.historyState())).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)));
+  };
+  const applySeries = (id: string, changes: Partial<SeriesSpec>): void => {
+    if (!figureAdapter || readOnly) return;
+    void figureAdapter.controller.updateSeries(id, changes).then(async () => onHistoryChange(await figureAdapter.historyState())).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)));
+  };
   return (
     <section className="inspector-panel">
       <header><span className="eyebrow">CONTEXTO</span><h2>Inspetor</h2></header>
@@ -181,8 +191,9 @@ function InspectorPanel({ tree, figureAdapter }: { tree: ProjectTree | null; fig
           <nav className="inspector-tabs" aria-label="Contexto do inspetor">
             {([["series", "Série"], ["figure", "Gráfico"], ["objects", "Objetos"], ["analysis", "Análise"]] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
           </nav>
-          {tab === "figure" && <><h3>Figura</h3><dl><dt>Painéis</dt><dd>{snapshot?.spec.panels.length ?? 0}</dd><dt>Séries</dt><dd>{snapshot?.spec.panels.reduce((sum, panel) => sum + panel.series.length, 0) ?? 0}</dd></dl></>}
-          {tab === "series" && <div>{snapshot?.spec.panels.flatMap((panel) => panel.series).map((series) => <p key={series.id}>{series.id} · {series.kind} · {series.visible ? "visível" : "oculta"}</p>)}</div>}
+          {error && <p role="alert" className="error">{error}</p>}
+          {tab === "figure" && <div className="inspector-controls"><h3>Eixos da figura</h3>{snapshot?.spec.panels.flatMap((panel) => [<AxisControls key={panel.xAxis.id} label="Eixo X · inferior/superior" axis={panel.xAxis} disabled={readOnly} onChange={(changes) => applyAxis(panel.xAxis.id, changes)} />, <AxisControls key={panel.yAxis.id} label="Eixo Y · esquerdo/direito" axis={panel.yAxis} disabled={readOnly} onChange={(changes) => applyAxis(panel.yAxis.id, changes)} />])}</div>}
+          {tab === "series" && <div className="inspector-controls"><h3>Séries e curvas</h3>{snapshot?.spec.panels.flatMap((panel) => panel.series).map((series) => <SeriesControls key={series.id} series={series} disabled={readOnly} onChange={(changes) => applySeries(series.id, changes)} />)}</div>}
           {tab === "objects" && <div className="inspector-object-list">{snapshot?.spec.objects.length ? snapshot.spec.objects.map((object) => <div key={object.id}>
             <button type="button" aria-pressed={snapshot.selectedObjectId === object.id} onClick={() => figureAdapter.controller.selectObject(object.id)}>{object.id} · {object.kind}</button>
             <label><input type="checkbox" checked={object.visible !== false} onChange={(event) => void figureAdapter.controller.setObjectVisible(object.id, event.target.checked)} />Visível</label>
@@ -192,6 +203,39 @@ function InspectorPanel({ tree, figureAdapter }: { tree: ProjectTree | null; fig
       )}
     </section>
   );
+}
+
+function AxisControls({ axis, label, disabled, onChange }: { axis: AxisSpec; label: string; disabled: boolean; onChange: (changes: Partial<AxisSpec>) => void }): React.JSX.Element {
+  const numeric = (value: string): number | null => value.trim() !== "" && Number.isFinite(Number(value)) ? Number(value) : null;
+  const changeDomain = (index: 0 | 1, value: string): void => {
+    const parsed = numeric(value);
+    if (parsed === null) return;
+    const domain: [number, number] = [...axis.domain]; domain[index] = parsed;
+    if (domain[0] < domain[1] && (axis.scale !== "log" || domain[0] > 0)) onChange({ domain, autoDomain: false });
+  };
+  const activeBreak = axis.breaks?.[0];
+  return <fieldset className="inspector-control-group" disabled={disabled}><legend>{label}</legend>
+    <div className="inspector-field-grid"><label><input type="checkbox" checked={axis.showPrimary !== false} onChange={(event) => onChange({ showPrimary: event.target.checked })} />{label.includes("X") ? "Inferior" : "Esquerdo"}</label>
+      <label><input type="checkbox" checked={axis.showOpposite === true} onChange={(event) => onChange({ showOpposite: event.target.checked })} />{label.includes("X") ? "Superior" : "Direito"}</label></div>
+    <label>Título<input value={axis.label} onChange={(event) => onChange({ label: event.target.value })} /></label>
+    <div className="inspector-field-grid"><label>Escala<select value={axis.scale} onChange={(event) => onChange({ scale: event.target.value as AxisSpec["scale"] })}><option value="linear">Linear</option><option value="log">Logarítmica</option></select></label>
+      <label>Formato<select value={axis.numberFormat ?? "auto"} onChange={(event) => onChange({ numberFormat: event.target.value as AxisSpec["numberFormat"] })}><option value="auto">Automático</option><option value="fixed">Decimal fixo</option><option value="scientific">Científico</option></select></label></div>
+    <div className="inspector-field-grid"><label>Mínimo<input type="number" key={`min-${axis.domain[0]}`} defaultValue={axis.domain[0]} onBlur={(event) => changeDomain(0, event.target.value)} /></label>
+      <label>Máximo<input type="number" key={`max-${axis.domain[1]}`} defaultValue={axis.domain[1]} onBlur={(event) => changeDomain(1, event.target.value)} /></label></div>
+    <div className="inspector-field-grid"><label>Marcas principais<input type="number" min="2" max="20" value={axis.majorTicks ?? 5} onChange={(event) => onChange({ majorTicks: Number(event.target.value) })} /></label>
+      <label>Subdivisões<input type="number" min="0" max="10" value={axis.minorTicks ?? 0} onChange={(event) => onChange({ minorTicks: Number(event.target.value) })} /></label></div>
+    <label>Casas decimais<input type="number" min="0" max="10" value={axis.decimals ?? 2} onChange={(event) => onChange({ decimals: Number(event.target.value) })} /></label>
+    {activeBreak && <div className="axis-break-controls"><strong>Quebra de eixo</strong><div className="inspector-field-grid"><label>De<input type="number" key={`from-${activeBreak.from}`} defaultValue={activeBreak.from} onBlur={(event) => { const from = numeric(event.target.value); if (from !== null && from < activeBreak.to) onChange({ breaks: [{ ...activeBreak, from }] }); }} /></label><label>Até<input type="number" key={`to-${activeBreak.to}`} defaultValue={activeBreak.to} onBlur={(event) => { const to = numeric(event.target.value); if (to !== null && to > activeBreak.from) onChange({ breaks: [{ ...activeBreak, to }] }); }} /></label></div><div className="inspector-field-grid"><label>Posição<select value={activeBreak.position === "auto" ? "auto" : "manual"} onChange={(event) => onChange({ breaks: [{ ...activeBreak, position: event.target.value === "auto" ? "auto" : .72 }] })}><option value="auto">Automática</option><option value="manual">Manual</option></select></label><label>Percentual<input type="number" min="0" max="100" disabled={activeBreak.position === "auto"} value={activeBreak.position === "auto" ? 50 : Math.round(activeBreak.position * 100)} onChange={(event) => onChange({ breaks: [{ ...activeBreak, position: Number(event.target.value) / 100 }] })} /></label></div><label>Marca<select value={activeBreak.mark} onChange={(event) => onChange({ breaks: [{ ...activeBreak, mark: event.target.value as typeof activeBreak.mark }] })}><option value="zigzag">Barra inclinada</option><option value="hatch">Hachura</option><option value="none">Nenhuma</option></select></label><button type="button" onClick={() => onChange({ breaks: [] })}>Remover quebra</button></div>}
+  </fieldset>;
+}
+
+function SeriesControls({ series, disabled, onChange }: { series: SeriesSpec; disabled: boolean; onChange: (changes: Partial<SeriesSpec>) => void }): React.JSX.Element {
+  return <fieldset className="inspector-control-group" disabled={disabled}><legend>{series.id} · {series.kind}</legend>
+    <div className="inspector-field-grid"><label>Cor<input type="color" value={series.color} onChange={(event) => onChange({ color: event.target.value })} /></label><label>Espessura<input type="number" min="0.1" max="20" step="0.1" key={`width-${series.lineWidth}`} defaultValue={series.lineWidth} onBlur={(event) => { const value = Number(event.target.value); if (value > 0 && value <= 20) onChange({ lineWidth: value }); }} /></label></div>
+    <div className="inspector-field-grid"><label>Estilo<select value={series.lineStyle ?? "solid"} onChange={(event) => onChange({ lineStyle: event.target.value as SeriesSpec["lineStyle"] })}><option value="solid">Contínua</option><option value="dashed">Tracejada</option><option value="dotted">Pontilhada</option></select></label><label>Marcador<select value={series.marker ?? "none"} onChange={(event) => onChange({ marker: event.target.value as SeriesSpec["marker"] })}><option value="none">Nenhum</option><option value="circle">Círculo</option><option value="square">Quadrado</option><option value="triangle">Triângulo</option></select></label></div>
+    <div className="inspector-field-grid"><label>Tamanho do ponto<input type="number" min="0" max="20" step="0.5" key={`marker-${series.markerSize ?? 3}`} defaultValue={series.markerSize ?? 3} onBlur={(event) => { const value = Number(event.target.value); if (value >= 0 && value <= 20) onChange({ markerSize: value }); }} /></label><label>Offset X<input type="number" step="any" key={`offset-x-${series.offsetX ?? 0}`} defaultValue={series.offsetX ?? 0} onBlur={(event) => { const value = Number(event.target.value); if (Number.isFinite(value)) onChange({ offsetX: value }); }} /></label></div>
+    <label>Offset Y<input type="number" step="any" key={`offset-y-${series.offsetY ?? 0}`} defaultValue={series.offsetY ?? 0} onBlur={(event) => { const value = Number(event.target.value); if (Number.isFinite(value)) onChange({ offsetY: value }); }} /></label>
+  </fieldset>;
 }
 
 interface WorkspacePanelContextValue {
@@ -260,8 +304,8 @@ function AnalysisDockPanel(): React.JSX.Element {
 }
 
 function InspectorDockPanel(): React.JSX.Element {
-  const { tree, figureAdapter } = useWorkspacePanelContext();
-  return <InspectorPanel tree={tree} figureAdapter={figureAdapter} />;
+  const { tree, figureAdapter, onHistoryChange, readOnly } = useWorkspacePanelContext();
+  return <InspectorPanel tree={tree} figureAdapter={figureAdapter} onHistoryChange={onHistoryChange} readOnly={readOnly} />;
 }
 
 const WORKSPACE_COMPONENTS = {

@@ -40,6 +40,11 @@ export type SceneAxis = Readonly<{
   ticks: readonly SceneTick[];
   mapping: PiecewiseAxisScale;
   breaks: readonly SceneAxisBreak[];
+  showPrimary: boolean;
+  showOpposite: boolean;
+  minorTicks: number;
+  numberFormat: NonNullable<AxisSpec["numberFormat"]>;
+  decimals: number;
 }>;
 
 export type SceneAxisBreak = Readonly<{
@@ -79,6 +84,9 @@ export type SceneSeries = Readonly<{
   z?: NumericBuffer;
   xError?: NumericBuffer;
   yError?: NumericBuffer;
+  lineStyle: NonNullable<SeriesSpec["lineStyle"]>;
+  marker: NonNullable<SeriesSpec["marker"]>;
+  markerSize: number;
 }>;
 
 export type ScenePanel = Readonly<{
@@ -158,7 +166,7 @@ function axisDomain(axis: AxisSpec, viewport: FigureViewport, path: string): [nu
   return domain;
 }
 
-function tickValues(scale: AxisSpec["scale"], domain: [number, number]): number[] {
+function tickValues(scale: AxisSpec["scale"], domain: [number, number], target?: number): number[] {
   if (scale === "log") {
     const firstPower = Math.ceil(Math.log10(domain[0]));
     const lastPower = Math.floor(Math.log10(domain[1]));
@@ -166,7 +174,7 @@ function tickValues(scale: AxisSpec["scale"], domain: [number, number]): number[
     for (let power = firstPower; power <= lastPower && powers.length < 100; power += 1) powers.push(10 ** power);
     return powers.length > 0 ? powers : [domain[0], domain[1]];
   }
-  return linearTicks(domain[0], domain[1]);
+  return linearTicks(domain[0], domain[1], target);
 }
 
 function tickLabel(value: number, scale: AxisSpec["scale"]): string {
@@ -197,7 +205,7 @@ function buildAxis(
   }
   const enabled = viewport.showBreaks?.[axis.id] !== false;
   const mapping = createPiecewiseAxisScale(axis, domain, enabled);
-  const tickValuesForAxis = new Set(tickValues(axis.scale, domain));
+  const tickValuesForAxis = new Set(tickValues(axis.scale, domain, axis.majorTicks));
   for (const entry of mapping.breaks) {
     tickValuesForAxis.add(entry.domain[0]);
     tickValuesForAxis.add(entry.domain[1]);
@@ -207,7 +215,7 @@ function buildAxis(
     return Object.freeze({
       value,
       position: invert ? 1 - mapped : mapped,
-      label: tickLabel(value, axis.scale),
+      label: axis.numberFormat === "fixed" ? value.toFixed(axis.decimals ?? 2) : axis.numberFormat === "scientific" ? value.toExponential(axis.decimals ?? 2) : tickLabel(value, axis.scale),
     });
   });
   const breaks = mapping.breaks.map((entry, index) => {
@@ -245,6 +253,11 @@ function buildAxis(
     ticks: Object.freeze(ticks),
     mapping,
     breaks: Object.freeze(breaks),
+    showPrimary: axis.showPrimary !== false,
+    showOpposite: axis.showOpposite === true,
+    minorTicks: axis.minorTicks ?? 0,
+    numberFormat: axis.numberFormat ?? "auto",
+    decimals: axis.decimals ?? 2,
   });
 }
 
@@ -266,7 +279,8 @@ function resolveSeries(series: SeriesSpec, resolver: DatasetResolver, path: stri
   if (["heatmap", "contour", "image"].includes(series.kind) && !sourceZ) sceneFail("missing_column", path + ".zColumn", "esta família requer uma coluna Z designada");
   if (series.kind === "errorBars" && !sourceXError && !sourceYError) sceneFail("missing_column", path + ".yErrorColumn", "barras de erro requerem uma coluna de erro X ou Y");
   const mapped = mapPlotFamily(series.kind, sourceX, sourceY, sourceZ);
-  const x = mapped.x, y = mapped.y;
+  const x = series.offsetX ? Float64Array.from({ length: mapped.x.length }, (_, index) => Number(mapped.x[index]) + series.offsetX!) : mapped.x;
+  const y = series.offsetY ? Float64Array.from({ length: mapped.y.length }, (_, index) => Number(mapped.y[index]) + series.offsetY!) : mapped.y;
   if (x.length !== y.length) sceneFail("length_mismatch", path, "colunas x/y têm comprimentos diferentes");
   return Object.freeze({
     id: series.id,
@@ -276,6 +290,9 @@ function resolveSeries(series: SeriesSpec, resolver: DatasetResolver, path: stri
     color: series.color,
     lineWidth: series.lineWidth,
     visible: series.visible,
+    lineStyle: series.lineStyle ?? "solid",
+    marker: series.marker ?? (["scatter", "qq"].includes(series.kind) ? "circle" : "none"),
+    markerSize: series.markerSize ?? (["scatter", "qq"].includes(series.kind) ? Math.max(1.5, series.lineWidth + 1) : 3),
     x,
     y,
     ...(mapped.z ? { z: mapped.z } : sourceZ ? { z: sourceZ } : {}),

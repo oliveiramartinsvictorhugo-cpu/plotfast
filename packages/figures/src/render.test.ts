@@ -28,6 +28,21 @@ const scene = buildScene(figure, {
 }, { width: 500, height: 320, devicePixelRatio: 2 });
 
 describe("scene renderers", () => {
+  it("renders axis formatting, opposite frame, dashed curves, markers and offsets", () => {
+    const spec = structuredClone(figure);
+    spec.panels[0]!.xAxis.showOpposite = true;
+    spec.panels[0]!.xAxis.minorTicks = 2;
+    spec.panels[0]!.xAxis.numberFormat = "fixed";
+    spec.panels[0]!.xAxis.decimals = 1;
+    Object.assign(spec.panels[0]!.series[0]!, { lineStyle: "dashed", marker: "square", markerSize: 4, offsetX: .5, offsetY: 1 });
+    const styled = buildScene(spec, { resolve: () => ({ revision: 1, columns: { x: Float64Array.from([0, 1, 2]), y: Float64Array.from([1, 2, 3]) } }) }, { width: 500, height: 320 });
+    expect(styled.panels[0]!.series[0]!.x[0]).toBe(.5);
+    expect(styled.panels[0]!.series[0]!.y[0]).toBe(2);
+    const svg = renderSceneSvg(styled);
+    expect(svg).toContain('stroke-dasharray="7 4"');
+    expect(svg).toContain('width="8" height="8"');
+    expect(svg).toContain('0.0');
+  });
   it("generates deterministic SVG with vector traces, axes, text and isolated IDs", () => {
     const svg = renderSceneSvg(scene, { title: "Synthetic figure" });
     expect(svg).toBe(renderSceneSvg(scene, { title: "Synthetic figure" }));

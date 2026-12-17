@@ -82,3 +82,6 @@ export function contrastRatio(foreground: string, background: string): number {
   const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
   return (values[0]! + 0.05) / (values[1]! + 0.05);
 }
+
+export { PLOT_FAMILY_GUIDE } from "./plot-family-guide.js";
+export type { PlotFamilyName } from "./plot-family-guide.js";

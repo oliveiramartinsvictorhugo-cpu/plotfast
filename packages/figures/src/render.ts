@@ -255,6 +255,16 @@ function contourSegments(series: SceneSeries, panel: ScenePanel): ScreenSegment[
 }
 
 /** Draws trace layers only; renderSceneSvg(scene, { includeSeries: false }) supplies the overlay. */
+function canvasMarker(context: CanvasRenderingContext2D, series: SceneSeries, x: number, y: number): void {
+  if (series.marker === "none") return;
+  const size = series.markerSize;
+  context.beginPath();
+  if (series.marker === "square") context.rect(x - size, y - size, size * 2, size * 2);
+  else if (series.marker === "triangle") { context.moveTo(x, y - size); context.lineTo(x + size, y + size); context.lineTo(x - size, y + size); context.closePath(); }
+  else context.arc(x, y, size, 0, Math.PI * 2);
+  context.fillStyle = series.color; context.fill();
+}
+
 export function renderSceneCanvas(
   canvas: HTMLCanvasElement,
   scene: SceneModel,
@@ -279,6 +289,7 @@ export function renderSceneCanvas(
       if (!series.visible) continue;
       context.strokeStyle = series.color;
       context.lineWidth = series.lineWidth;
+      context.setLineDash?.(series.lineStyle === "dashed" ? [7, 4] : series.lineStyle === "dotted" ? [2, 3] : []);
       const selected = ["line", "scatter", "step", "area"].includes(series.kind) ? options.decimated?.[series.id] : undefined;
       if (series.kind === "heatmap" || series.kind === "histogram2d" || series.kind === "image") {
         for (const cell of heatCells(series, panel)) { context.fillStyle = cell.color; context.fillRect(cell.x, cell.y, cell.width, cell.height); }
@@ -299,9 +310,7 @@ export function renderSceneCanvas(
         for (const point of sourcePoints(series, selected)) {
           const screen = projectPoint(point, panel);
           if (!screen) continue;
-          context.beginPath();
-          context.arc(screen.x, screen.y, Math.max(1.5, series.lineWidth + 1), 0, Math.PI * 2);
-          context.fill();
+          canvasMarker(context, series, screen.x, screen.y);
         }
         if (series.kind === "qq") {
           const low = Math.max(panel.xAxis.domain[0], panel.yAxis.domain[0]), high = Math.min(panel.xAxis.domain[1], panel.yAxis.domain[1]);
@@ -324,7 +333,13 @@ export function renderSceneCanvas(
           if (series.kind === "step") drawStepPath(context, segment); else generator(segment);
           context.stroke();
         }
+        if (series.marker !== "none") for (const point of sourcePoints(series, selected)) {
+          const screen = projectPoint(point, panel);
+          if (!screen) continue;
+          canvasMarker(context, series, screen.x, screen.y);
+        }
       }
+      context.setLineDash?.([]);
     }
     context.restore();
   }
@@ -338,6 +353,14 @@ const escapeXml = (value: string): string => value
   .replaceAll("'", "&apos;");
 
 const n = (value: number): string => Object.is(value, -0) ? "0" : String(value);
+
+function svgMarker(series: SceneSeries, x: number, y: number): string {
+  if (series.marker === "none") return "";
+  const size = series.markerSize;
+  if (series.marker === "square") return `<rect x="${n(x - size)}" y="${n(y - size)}" width="${n(size * 2)}" height="${n(size * 2)}" fill="${escapeXml(series.color)}"/>`;
+  if (series.marker === "triangle") return `<path d="M ${n(x)} ${n(y - size)} L ${n(x + size)} ${n(y + size)} L ${n(x - size)} ${n(y + size)} Z" fill="${escapeXml(series.color)}"/>`;
+  return `<circle cx="${n(x)}" cy="${n(y)}" r="${n(size)}" fill="${escapeXml(series.color)}"/>`;
+}
 
 function svgSeries(panel: ScenePanel, series: SceneSeries): string {
   if (!series.visible) return "";
@@ -365,8 +388,7 @@ function svgSeries(panel: ScenePanel, series: SceneSeries): string {
   if (series.kind === "scatter" || series.kind === "qq") {
     const circles = sourcePoints(series).flatMap((point) => {
       const screen = projectPoint(point, panel);
-      return screen ? ["<circle cx=\"" + n(screen.x) + "\" cy=\"" + n(screen.y) + "\" r=\"" +
-        n(Math.max(1.5, series.lineWidth + 1)) + "\" fill=\"" + escapeXml(series.color) + "\"/>"] : [];
+      return screen ? [svgMarker(series, screen.x, screen.y)] : [];
     }).join("");
     let reference = "";
     if (series.kind === "qq") { const low = Math.max(panel.xAxis.domain[0], panel.yAxis.domain[0]), high = Math.min(panel.xAxis.domain[1], panel.yAxis.domain[1]); const a = projectPoint({ x: low, y: low }, panel), b = projectPoint({ x: high, y: high }, panel); if (a && b && high > low) reference = `<path d="M ${n(a.x)} ${n(a.y)} L ${n(b.x)} ${n(b.y)}" stroke="#777" stroke-dasharray="4 3"/>`; }
@@ -385,9 +407,14 @@ function svgSeries(panel: ScenePanel, series: SceneSeries): string {
     }
     const d = series.kind === "step" ? stepPath(segment) : generator(segment);
     return d ? "<path d=\"" + escapeXml(d) + "\" fill=\"none\" stroke=\"" + escapeXml(series.color) +
-      "\" stroke-width=\"" + n(series.lineWidth) + "\"/>" : "";
+      "\" stroke-width=\"" + n(series.lineWidth) + "\"" + (series.lineStyle === "dashed" ? ' stroke-dasharray="7 4"' : series.lineStyle === "dotted" ? ' stroke-dasharray="2 3"' : "") + "/>" : "";
   }).join("");
-  return "<g data-series-id=\"" + escapeXml(series.id) + "\">" + paths + "</g>";
+  const markers = series.marker === "none" ? "" : sourcePoints(series).flatMap((point) => {
+    const screen = projectPoint(point, panel);
+    if (!screen) return [];
+    return [svgMarker(series, screen.x, screen.y)];
+  }).join("");
+  return "<g data-series-id=\"" + escapeXml(series.id) + "\">" + paths + markers + "</g>";
 }
 
 function svgText(
@@ -434,10 +461,13 @@ function svgBreakMarkers(axis: SceneAxis, panel: ScenePanel, fonts?: ArimoFontSe
 
 function svgAxis(axis: SceneAxis, panel: ScenePanel, orientation: "x" | "y", fonts?: ArimoFontSet): string {
   const isX = orientation === "x";
-  const base = isX
+  const base = !axis.showPrimary ? "" : isX
     ? "<path d=\"M " + n(panel.plot.x) + " " + n(panel.plot.y + panel.plot.height) + " H " + n(panel.plot.x + panel.plot.width) + "\"/>"
     : "<path d=\"M " + n(panel.plot.x) + " " + n(panel.plot.y) + " V " + n(panel.plot.y + panel.plot.height) + "\"/>";
-  const ticks = axis.ticks.map((tick) => {
+  const opposite = !axis.showOpposite ? "" : isX
+    ? "<path d=\"M " + n(panel.plot.x) + " " + n(panel.plot.y) + " H " + n(panel.plot.x + panel.plot.width) + "\"/>"
+    : "<path d=\"M " + n(panel.plot.x + panel.plot.width) + " " + n(panel.plot.y) + " V " + n(panel.plot.y + panel.plot.height) + "\"/>";
+  const ticks = !axis.showPrimary ? "" : axis.ticks.map((tick) => {
     const x = isX ? panel.plot.x + tick.position * panel.plot.width : panel.plot.x;
     const y = isX ? panel.plot.y + panel.plot.height : panel.plot.y + tick.position * panel.plot.height;
     const tx = isX ? x : x - 7;
@@ -445,11 +475,25 @@ function svgAxis(axis: SceneAxis, panel: ScenePanel, orientation: "x" | "y", fon
     return "<path d=\"M " + n(x) + " " + n(y) + " " + (isX ? "v 4" : "h -4") + "\"/>" +
       svgText(tick.label, tx, ty, 9, isX ? "middle" : "end", fonts);
   }).join("");
+  const oppositeTicks = !axis.showOpposite ? "" : axis.ticks.map((tick) => {
+    const x = isX ? panel.plot.x + tick.position * panel.plot.width : panel.plot.x + panel.plot.width;
+    const y = isX ? panel.plot.y : panel.plot.y + tick.position * panel.plot.height;
+    return "<path d=\"M " + n(x) + " " + n(y) + " " + (isX ? "v -4" : "h 4") + "\"/>";
+  }).join("");
+  const minor = !axis.showPrimary || axis.minorTicks < 1 ? "" : axis.ticks.slice(0, -1).map((tick, index) => {
+    const next = axis.ticks[index + 1]!;
+    return Array.from({ length: axis.minorTicks }, (_, step) => {
+      const position = tick.position + (next.position - tick.position) * (step + 1) / (axis.minorTicks + 1);
+      const x = isX ? panel.plot.x + position * panel.plot.width : panel.plot.x;
+      const y = isX ? panel.plot.y + panel.plot.height : panel.plot.y + position * panel.plot.height;
+      return "<path d=\"M " + n(x) + " " + n(y) + " " + (isX ? "v 2" : "h -2") + "\"/>";
+    }).join("");
+  }).join("");
   const label = isX
     ? svgText(axis.label, panel.plot.x + panel.plot.width / 2, panel.bounds.y + panel.bounds.height - 2, 10, "middle", fonts)
     : "<g transform=\"rotate(-90 " + n(panel.bounds.x + 12) + " " + n(panel.plot.y + panel.plot.height / 2) + ")\">" +
       svgText(axis.label, panel.bounds.x + 12, panel.plot.y + panel.plot.height / 2, 10, "middle", fonts) + "</g>";
-  return "<g fill=\"none\" stroke=\"#222\" stroke-width=\"1\"><g>" + base + ticks +
+  return "<g fill=\"none\" stroke=\"#222\" stroke-width=\"1\"><g>" + base + opposite + ticks + oppositeTicks + minor +
     "</g></g><g fill=\"#222\" stroke=\"none\">" + label + "</g>" + svgBreakMarkers(axis, panel, fonts);
 }
 
