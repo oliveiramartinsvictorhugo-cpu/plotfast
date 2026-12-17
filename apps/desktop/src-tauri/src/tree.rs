@@ -23,13 +23,17 @@ pub fn open_validated(
     if read_application_id(&header)? != PLOTFAST_APPLICATION_ID {
         return Err(OpenError::NotPlotfast);
     }
-    let mode = resolve_schema_mode(read_user_version(&header)?);
+    let user_version = read_user_version(&header)?;
+    let mode = resolve_schema_mode(user_version);
     drop(header);
     let mut conn = if mode.read_only {
         open_read_only(path)?
     } else {
         open_with_wal(path)?
     };
+    if !mode.read_only && user_version < crate::schema::PLOTFAST_SCHEMA_VERSION {
+        crate::schema::migrate_schema(&mut conn, user_version)?;
+    }
     let recovery_report = if mode.read_only {
         None
     } else {
@@ -48,6 +52,9 @@ pub struct MeasurementNode {
     pub dataset_id: Option<String>,
     pub n_rows: Option<i64>,
     pub n_chunks: Option<i64>,
+    pub dataset_revision: Option<i64>,
+    pub columns: Option<serde_json::Value>,
+    pub has_inclusion_mask: bool,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -82,8 +89,12 @@ pub struct OpenResult {
 /// Monta árvore somente com colunas escalares; consultas não incluem BLOBs.
 pub fn build_tree(conn: &Connection) -> Result<ProjectTree> {
     let sample_count: i64 = conn.query_row("SELECT count(*) FROM sample", [], |r| r.get(0))?;
-    let measurement_count: i64 =
-        conn.query_row("SELECT count(*) FROM measurement", [], |r| r.get(0))?;
+    let measurement_count: i64 = conn.query_row(
+        "SELECT count(*) FROM measurement m WHERE
+         NOT EXISTS (SELECT 1 FROM raw_file r JOIN dataset d ON d.raw_file_id=r.id WHERE r.measurement_id=m.id)
+         OR EXISTS (SELECT 1 FROM raw_file r JOIN dataset d ON d.raw_file_id=r.id WHERE r.measurement_id=m.id AND d.active=1)",
+        [], |r| r.get(0),
+    )?;
     let mut samples_stmt = conn.prepare("SELECT id, name, formula FROM sample ORDER BY id")?;
     let sample_rows = samples_stmt.query_map([], |r| {
         Ok((
@@ -93,9 +104,10 @@ pub fn build_tree(conn: &Connection) -> Result<ProjectTree> {
         ))
     })?;
     let mut measurements_stmt = conn.prepare(
-        "SELECT m.id, m.technique, m.instrument_profile, m.acquired_at, d.id, d.n_rows, d.n_chunks
+        "SELECT m.id, m.technique, m.instrument_profile, m.acquired_at, d.id, d.n_rows, d.n_chunks,
+                d.revision, d.columns_json, (d.included_mask IS NOT NULL OR EXISTS(SELECT 1 FROM dataset_cell_edit e WHERE e.dataset_id=d.id AND e.column_id='__included__'))
          FROM measurement m LEFT JOIN raw_file r ON r.measurement_id=m.id
-         LEFT JOIN dataset d ON d.raw_file_id=r.id WHERE m.sample_id=?1 ORDER BY m.id",
+         LEFT JOIN dataset d ON d.raw_file_id=r.id WHERE m.sample_id=?1 AND (d.id IS NULL OR d.active=1) ORDER BY m.id",
     )?;
     let mut samples = Vec::with_capacity(sample_count as usize);
     for row in sample_rows {
@@ -111,9 +123,10 @@ pub fn build_tree(conn: &Connection) -> Result<ProjectTree> {
         });
     }
     let loose_measurements = conn.prepare(
-        "SELECT m.id, m.technique, m.instrument_profile, m.acquired_at, d.id, d.n_rows, d.n_chunks
+        "SELECT m.id, m.technique, m.instrument_profile, m.acquired_at, d.id, d.n_rows, d.n_chunks,
+                d.revision, d.columns_json, (d.included_mask IS NOT NULL OR EXISTS(SELECT 1 FROM dataset_cell_edit e WHERE e.dataset_id=d.id AND e.column_id='__included__'))
          FROM measurement m LEFT JOIN raw_file r ON r.measurement_id=m.id
-         LEFT JOIN dataset d ON d.raw_file_id=r.id WHERE m.sample_id IS NULL ORDER BY m.id",
+         LEFT JOIN dataset d ON d.raw_file_id=r.id WHERE m.sample_id IS NULL AND (d.id IS NULL OR d.active=1) ORDER BY m.id",
     )?.query_map([], measurement_from_row)?.collect::<Result<Vec<_>>>()?;
     Ok(ProjectTree {
         application_id_ok: true,
@@ -125,6 +138,7 @@ pub fn build_tree(conn: &Connection) -> Result<ProjectTree> {
 }
 
 fn measurement_from_row(row: &rusqlite::Row<'_>) -> Result<MeasurementNode> {
+    let columns_json: Option<String> = row.get(8)?;
     Ok(MeasurementNode {
         id: row.get(0)?,
         technique: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
@@ -133,6 +147,19 @@ fn measurement_from_row(row: &rusqlite::Row<'_>) -> Result<MeasurementNode> {
         dataset_id: row.get(4)?,
         n_rows: row.get(5)?,
         n_chunks: row.get(6)?,
+        dataset_revision: row.get(7)?,
+        columns: columns_json
+            .map(|json| {
+                serde_json::from_str(&json).map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        8,
+                        rusqlite::types::Type::Text,
+                        Box::new(error),
+                    )
+                })
+            })
+            .transpose()?,
+        has_inclusion_mask: row.get(9)?,
     })
 }
 
@@ -156,6 +183,31 @@ pub fn read_dataset_chunk(
     blob.read_exact(&mut bytes)
         .map_err(|_| rusqlite::Error::InvalidQuery)?;
     Ok(bytes)
+}
+
+pub fn read_dataset_chunk_row_counts(conn: &Connection, dataset_id: &str) -> Result<Vec<u32>> {
+    let mut statement = conn.prepare("SELECT chunk_index,substr(bytes,7,4) FROM dataset_chunk WHERE dataset_id=?1 ORDER BY chunk_index")?;
+    let rows = statement
+        .query_map([dataset_id], |row| {
+            let index: i64 = row.get(0)?;
+            let bytes: Vec<u8> = row.get(1)?;
+            if bytes.len() != 4 || index < 0 {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            Ok((
+                index as usize,
+                u32::from_le_bytes(bytes.try_into().unwrap()),
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if rows
+        .iter()
+        .enumerate()
+        .any(|(index, (actual, _))| index != *actual)
+    {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    Ok(rows.into_iter().map(|(_, count)| count).collect())
 }
 
 #[cfg(test)]

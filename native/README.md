@@ -67,6 +67,17 @@ de liberdade insuficientes, parâmetro em limite ou modo `none`. Em
 padrão artificialmente zero. O ABI e `PreparedFitRequest` não serializam os
 arrays científicos como JSON.
 
+### Protocolo de ajuste do sidecar
+
+O modo `plotfast_sidecar --fit-v2` lê um frame `PFF2` pelo stdin e escreve um
+frame `PFR2` pelo stdout. `PFF2` contém versão, modelo, dimensões, política de
+peso, opções, arrays binários little-endian (`x`, `y`, `w`, limites e chutes) e
+flags `fixed`. `PFR2` contém a versão, a contagem e a saída ABI v2 sem conversão
+para JSON. O Tauri procura `plotfast_sidecar.exe` em seus recursos, depois em
+`native/build`; `PLOTFAST_FIT_SIDECAR` pode apontar para outro executável.
+Cancelar a operação encerra o processo sidecar ativo. O bundle desktop precisa
+ser produzido depois do build CMake para incluir o executável configurado.
+
 ### Protocolo do sidecar (Tarefa 3)
 
 `plotfast_sidecar [n_points=1000000] [seed=0]`

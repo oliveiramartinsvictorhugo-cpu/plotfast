@@ -80,6 +80,49 @@ pub fn open_with_wal(path: &str) -> Result<Connection, OpenError> {
     Ok(conn)
 }
 
+/// Cria um projeto PlotFast vazio sem substituir nenhum arquivo existente.
+/// A reserva com `create_new` torna a recusa a sobrescrita atômica; depois o
+/// SQLite instala o schema suportado e a política WAL/NORMAL de produção.
+pub fn create_new_project(path: &str) -> Result<(), String> {
+    use std::fs::OpenOptions;
+
+    let project_path = std::path::Path::new(path);
+    if !project_path
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("plotfast"))
+    {
+        return Err("O novo projeto precisa usar a extensão .plotfast.".into());
+    }
+
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(project_path)
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::AlreadyExists {
+                "Já existe um arquivo nesse local; escolha outro nome para não sobrescrever dados."
+                    .to_string()
+            } else {
+                format!("Não foi possível criar o arquivo do projeto: {error}")
+            }
+        })?;
+
+    let initialized = (|| {
+        let conn = open_with_wal(path).map_err(|error| error.to_string())?;
+        crate::schema::create_schema(&conn).map_err(|error| error.to_string())?;
+        write_header(&conn, PLOTFAST_SCHEMA_VERSION).map_err(|error| error.to_string())
+    })();
+
+    if let Err(error) = initialized {
+        let _ = std::fs::remove_file(project_path);
+        let _ = std::fs::remove_file(format!("{path}-wal"));
+        let _ = std::fs::remove_file(format!("{path}-shm"));
+        return Err(error);
+    }
+    Ok(())
+}
+
 /// Abre um arquivo existente sem alterar seu cabeçalho antes da validação.
 pub fn open_existing(path: &str) -> Result<Connection, OpenError> {
     Ok(Connection::open_with_flags(

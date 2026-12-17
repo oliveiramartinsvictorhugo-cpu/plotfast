@@ -4,6 +4,7 @@ Aplicativo científico *local-first* para importação de dados brutos, processa
 O protótipo legado em `plotfast-html/PlotFast.html` (IV, TG-DTA, DRX, Magnetismo DC/AC com Plotly 4.1.2 e Ceres/Eigen WASM) está **congelado**: use apenas como referência de leitura ou extração pontual; **nunca o edite sem pedido explícito do usuário**.
 
 ## 1. Navegação obrigatória (economize contexto e cota)
+- **Ponto de entrada do Agente Coordenador:** leia primeiro `coordinator/AGENT_INSTRUCTIONS.md` e `coordinator/handoff/LATEST_SESSION.md` (e consulte `coordinator/memory/USER_PREFERENCES.md` antes de decisões relevantes). Em máquina nova, execute `coordinator/environment/ENVIRONMENT_CHECKLIST.md`.
 - **Antes de ler planos extensos:** consulte `docs/INDEX.md` e abra apenas a seção ou faixa de linhas necessária nos `.md` de `planejamento/plano_escrito/`. Nunca carregue um arquivo de plano inteiro sem necessidade.
 - **Ao iniciar qualquer sessão:** leia `docs/memory/INDEX.md` e a última entrada em `docs/devlog/` para retomar o estado atual.
 - **Hierarquia de autoridade:** `docs/adr/` (decisões fechadas) > `planejamento/plano_escrito/parte3/Plano (parte 3) — seção 26.md` (motor gráfico, hotbar, quebra de eixo) + mockups atualizados de `15/12/2026` em `planejamento/mockup_visual/telas_individuais/` > restante de `planejamento/plano_escrito/` (respeitando as 114 decisões aceitas em 08/12/2026 + decisões 26.1–26.7 aceitas em 14/12/2026).
@@ -34,4 +35,4 @@ Este projeto usa **Kiro.dev** e **OpenAI Codex** de forma intercambiável.
 - **Idioma:** Converse e escreva documentação/diário em **português do Brasil**; escreva código, identificadores, títulos de commit (`Conventional Commits` no imperativo, ≤ 72 chars) e termos técnicos em **inglês**.
 - **Rigor epistêmico:** Use `"a conferir"` para o que não foi verificado, `"dedução minha"` para inferências e `"calculei"`/`"medi"`/`"verifiquei"` apenas para resultados realmente executados.
 - **Ações proibidas sem pedido explícito do usuário:** - Contatar fabricantes/terceiros, editar `plotfast-html/PlotFast.html`, publicar releases/tags, alterar segredos ou chaves de assinatura.
-- **Fim de sessão:** Quando houver trabalho ou decisão relevante, registre uma entrada curta em `docs/devlog/AAAA-MM-DD.md` (*Feito*, *Decidido*, *Em aberto*, *Próximo*).
+- **Fim de sessão:** Quando houver trabalho ou decisão relevante, atualize `coordinator/handoff/LATEST_SESSION.md`, `coordinator/planning/TASKS.md`, `coordinator/context/CURRENT_STATE.md` e registre uma entrada curta em `docs/devlog/AAAA-MM-DD.md` (*Feito*, *Decidido*, *Em aberto*, *Próximo*).

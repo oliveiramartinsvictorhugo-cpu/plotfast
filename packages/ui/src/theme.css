@@ -1,0 +1,100 @@
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --pf-paper: #eef1ec;
+  --pf-panel: #ffffff;
+  --pf-raised: #ffffff;
+  --pf-ink: #16211d;
+  --pf-muted: #636e65;
+  --pf-border: #7f8a82;
+  --pf-line: #ccd5cc;
+  --pf-accent: #1f7a6c;
+  --pf-accent-text: #1a6d60;
+  --pf-accent-soft: #e7f3f0;
+  --pf-warn: #a35826;
+  --pf-danger: #b23a48;
+  --pf-info: #2e6e9e;
+  --pf-series-primary: #000000;
+  --pf-series-secondary: #0072b2;
+  --pf-series-fit: #d55e00;
+  --pf-series-green: #009e73;
+  --pf-series-purple: #cc79a7;
+  --pf-series-orange: #e69f00;
+  --pf-series-sky: #56b4e9;
+  --pf-series-yellow: #f0e442;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --pf-paper: #0f1714;
+  --pf-panel: #16201c;
+  --pf-raised: #1d2924;
+  --pf-ink: #e8eeea;
+  --pf-muted: #9aa79e;
+  --pf-border: #6e7a72;
+  --pf-line: #2b3832;
+  --pf-accent: #2fa08e;
+  --pf-accent-text: #5cc2b1;
+  --pf-accent-soft: #1b3530;
+  --pf-warn: #e0925a;
+  --pf-danger: #e5707e;
+  --pf-info: #6fa8dc;
+  --pf-series-primary: #000000;
+  --pf-series-secondary: #0072b2;
+  --pf-series-fit: #d55e00;
+  --pf-series-green: #009e73;
+  --pf-series-purple: #cc79a7;
+  --pf-series-orange: #e69f00;
+  --pf-series-sky: #56b4e9;
+  --pf-series-yellow: #f0e442;
+}
+
+:root {
+  --pf-font-sans: Inter, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --pf-radius-control: 6px;
+  --pf-radius-panel: 8px;
+  --pf-radius-floating: 10px;
+  --pf-shadow-floating: 0 8px 24px rgba(22, 33, 29, .16), 0 1px 3px rgba(22, 33, 29, .12);
+  --pf-shadow-overlay: 0 8px 24px rgba(22, 33, 29, .14);
+  font-family: var(--pf-font-sans);
+  font-size: 13px;
+  color: var(--pf-ink);
+  background: var(--pf-paper);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  color: var(--pf-ink);
+  background: var(--pf-paper);
+}
+
+button,
+input,
+select,
+textarea,
+[role="button"],
+[role="tab"] {
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--pf-accent-text);
+  outline-offset: 2px;
+}
+
+::selection {
+  color: var(--pf-ink);
+  background: var(--pf-accent-soft);
+}

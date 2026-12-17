@@ -1,6 +1,7 @@
 import { serializeFigureSpec, validateFigureSpec } from "./figure-spec.js";
 import type { AxisSpec, FigureObjectSpec, FigureSpec, PanelSpec, SeriesSpec } from "./figure-spec.js";
 import { createPiecewiseAxisScale, type AxisBreakMapping, type PiecewiseAxisScale } from "./piecewise-scale.js";
+import { mapPlotFamily } from "./plot-families.js";
 
 /** Numeric column view borrowed from the data owner; never copied by scene building. */
 export type NumericBuffer =
@@ -39,6 +40,11 @@ export type SceneAxis = Readonly<{
   ticks: readonly SceneTick[];
   mapping: PiecewiseAxisScale;
   breaks: readonly SceneAxisBreak[];
+  showPrimary: boolean;
+  showOpposite: boolean;
+  minorTicks: number;
+  numberFormat: NonNullable<AxisSpec["numberFormat"]>;
+  decimals: number;
 }>;
 
 export type SceneAxisBreak = Readonly<{
@@ -56,11 +62,12 @@ export type SceneAxisBreak = Readonly<{
 }>;
 
 export type ScenePreflightIssue = Readonly<{
-  code: "break_mark_required";
-  severity: "error";
-  axisId: string;
-  from: number;
-  to: number;
+  code: "break_mark_required" | "empty_series" | "series_unavailable";
+  severity: "error" | "warning";
+  axisId?: string;
+  seriesId?: string;
+  from?: number;
+  to?: number;
   message: string;
 }>;
 
@@ -74,6 +81,12 @@ export type SceneSeries = Readonly<{
   visible: boolean;
   x: NumericBuffer;
   y: NumericBuffer;
+  z?: NumericBuffer;
+  xError?: NumericBuffer;
+  yError?: NumericBuffer;
+  lineStyle: NonNullable<SeriesSpec["lineStyle"]>;
+  marker: NonNullable<SeriesSpec["marker"]>;
+  markerSize: number;
 }>;
 
 export type ScenePanel = Readonly<{
@@ -153,7 +166,7 @@ function axisDomain(axis: AxisSpec, viewport: FigureViewport, path: string): [nu
   return domain;
 }
 
-function tickValues(scale: AxisSpec["scale"], domain: [number, number]): number[] {
+function tickValues(scale: AxisSpec["scale"], domain: [number, number], target?: number): number[] {
   if (scale === "log") {
     const firstPower = Math.ceil(Math.log10(domain[0]));
     const lastPower = Math.floor(Math.log10(domain[1]));
@@ -161,7 +174,7 @@ function tickValues(scale: AxisSpec["scale"], domain: [number, number]): number[
     for (let power = firstPower; power <= lastPower && powers.length < 100; power += 1) powers.push(10 ** power);
     return powers.length > 0 ? powers : [domain[0], domain[1]];
   }
-  return linearTicks(domain[0], domain[1]);
+  return linearTicks(domain[0], domain[1], target);
 }
 
 function tickLabel(value: number, scale: AxisSpec["scale"]): string {
@@ -180,10 +193,19 @@ function buildAxis(
   orientation: "x" | "y",
   values: readonly NumericBuffer[],
 ): SceneAxis {
-  const domain = axisDomain(axis, viewport, path);
+  let domain = axisDomain(axis, viewport, path);
+  if (axis.autoDomain && !axis.breaks?.length && !viewport.axisDomains?.[axis.id]) {
+    let min = Infinity, max = -Infinity;
+    for (const buffer of values) for (let i = 0; i < buffer.length; i++) { const value = Number(buffer[i]); if (Number.isFinite(value)) { min = Math.min(min, value); max = Math.max(max, value); } }
+    if (Number.isFinite(min) && Number.isFinite(max)) {
+      if (axis.scale === "log") min = Math.max(Number.MIN_VALUE, min);
+      const padding = min === max ? Math.max(Math.abs(min) * 0.05, 0.5) : (max - min) * 0.04;
+      domain = [axis.scale === "log" ? min : min - padding, max + padding];
+    }
+  }
   const enabled = viewport.showBreaks?.[axis.id] !== false;
   const mapping = createPiecewiseAxisScale(axis, domain, enabled);
-  const tickValuesForAxis = new Set(tickValues(axis.scale, domain));
+  const tickValuesForAxis = new Set(tickValues(axis.scale, domain, axis.majorTicks));
   for (const entry of mapping.breaks) {
     tickValuesForAxis.add(entry.domain[0]);
     tickValuesForAxis.add(entry.domain[1]);
@@ -193,7 +215,7 @@ function buildAxis(
     return Object.freeze({
       value,
       position: invert ? 1 - mapped : mapped,
-      label: tickLabel(value, axis.scale),
+      label: axis.numberFormat === "fixed" ? value.toFixed(axis.decimals ?? 2) : axis.numberFormat === "scientific" ? value.toExponential(axis.decimals ?? 2) : tickLabel(value, axis.scale),
     });
   });
   const breaks = mapping.breaks.map((entry, index) => {
@@ -231,16 +253,34 @@ function buildAxis(
     ticks: Object.freeze(ticks),
     mapping,
     breaks: Object.freeze(breaks),
+    showPrimary: axis.showPrimary !== false,
+    showOpposite: axis.showOpposite === true,
+    minorTicks: axis.minorTicks ?? 0,
+    numberFormat: axis.numberFormat ?? "auto",
+    decimals: axis.decimals ?? 2,
   });
 }
 
 function resolveSeries(series: SeriesSpec, resolver: DatasetResolver, path: string): SceneSeries {
   const dataset = resolver.resolve(series.datasetId);
   if (!dataset) sceneFail("missing_dataset", path + ".datasetId", "dataset " + series.datasetId + " não resolvido");
-  const x = dataset.columns[series.xColumn];
-  const y = dataset.columns[series.yColumn];
-  if (!x) sceneFail("missing_column", path + ".xColumn", "coluna " + series.xColumn + " ausente");
-  if (!y) sceneFail("missing_column", path + ".yColumn", "coluna " + series.yColumn + " ausente");
+  const sourceX = dataset.columns[series.xColumn];
+  const sourceY = dataset.columns[series.yColumn];
+  if (!sourceX) sceneFail("missing_column", path + ".xColumn", "coluna " + series.xColumn + " ausente");
+  if (!sourceY) sceneFail("missing_column", path + ".yColumn", "coluna " + series.yColumn + " ausente");
+  const sourceZ = series.zColumn ? dataset.columns[series.zColumn] : undefined;
+  const sourceXError = series.xErrorColumn ? dataset.columns[series.xErrorColumn] : undefined;
+  const sourceYError = series.yErrorColumn ? dataset.columns[series.yErrorColumn] : undefined;
+  if (sourceX.length !== sourceY.length) sceneFail("length_mismatch", path, "colunas x/y têm comprimentos diferentes");
+  if (series.zColumn && !sourceZ) sceneFail("missing_column", path + ".zColumn", "coluna Z " + series.zColumn + " ausente");
+  if (series.xErrorColumn && !sourceXError) sceneFail("missing_column", path + ".xErrorColumn", "coluna de erro de X " + series.xErrorColumn + " ausente");
+  if (series.yErrorColumn && !sourceYError) sceneFail("missing_column", path + ".yErrorColumn", "coluna de erro de Y " + series.yErrorColumn + " ausente");
+  for (const [name, optional] of [["Z", sourceZ], ["erro de X", sourceXError], ["erro de Y", sourceYError]] as const) if (optional && optional.length !== sourceX.length) sceneFail("length_mismatch", path, "coluna " + name + " tem comprimento diferente de X");
+  if (["heatmap", "contour", "image"].includes(series.kind) && !sourceZ) sceneFail("missing_column", path + ".zColumn", "esta família requer uma coluna Z designada");
+  if (series.kind === "errorBars" && !sourceXError && !sourceYError) sceneFail("missing_column", path + ".yErrorColumn", "barras de erro requerem uma coluna de erro X ou Y");
+  const mapped = mapPlotFamily(series.kind, sourceX, sourceY, sourceZ);
+  const x = series.offsetX ? Float64Array.from({ length: mapped.x.length }, (_, index) => Number(mapped.x[index]) + series.offsetX!) : mapped.x;
+  const y = series.offsetY ? Float64Array.from({ length: mapped.y.length }, (_, index) => Number(mapped.y[index]) + series.offsetY!) : mapped.y;
   if (x.length !== y.length) sceneFail("length_mismatch", path, "colunas x/y têm comprimentos diferentes");
   return Object.freeze({
     id: series.id,
@@ -250,8 +290,14 @@ function resolveSeries(series: SeriesSpec, resolver: DatasetResolver, path: stri
     color: series.color,
     lineWidth: series.lineWidth,
     visible: series.visible,
+    lineStyle: series.lineStyle ?? "solid",
+    marker: series.marker ?? (["scatter", "qq"].includes(series.kind) ? "circle" : "none"),
+    markerSize: series.markerSize ?? (["scatter", "qq"].includes(series.kind) ? Math.max(1.5, series.lineWidth + 1) : 3),
     x,
     y,
+    ...(mapped.z ? { z: mapped.z } : sourceZ ? { z: sourceZ } : {}),
+    ...(sourceXError ? { xError: sourceXError } : {}),
+    ...(sourceYError ? { yError: sourceYError } : {}),
   });
 }
 
@@ -269,6 +315,7 @@ function panelScene(
   figureId: string,
   path: string,
   inset: boolean,
+  issues: ScenePreflightIssue[],
 ): ScenePanel {
   const plot = freezeRect({
     x: bounds.x + margins.left,
@@ -276,9 +323,23 @@ function panelScene(
     width: Math.max(1, bounds.width - margins.left - margins.right),
     height: Math.max(1, bounds.height - margins.top - margins.bottom),
   });
-  const series = panel.series.map((entry, index) => resolveSeries(entry, resolver, path + ".series[" + index + "]"));
-  const xAxis = buildAxis(panel.xAxis, viewport, path + ".xAxis", false, "x", series.filter((item) => item.visible).map((item) => item.x));
-  const yAxis = buildAxis(panel.yAxis, viewport, path + ".yAxis", true, "y", series.filter((item) => item.visible).map((item) => item.y));
+  const series = panel.series.flatMap((entry, index) => {
+    try { return [resolveSeries(entry, resolver, path + ".series[" + index + "]")]; }
+    catch (error) {
+      if (!(error instanceof SceneBuildError) || !["missing_dataset", "missing_column", "length_mismatch"].includes(error.code)) throw error;
+      issues.push(Object.freeze({ code: "series_unavailable", severity: "warning", seriesId: entry.id, message: `Série ${entry.id}: ${error.message}. Escolha as colunas necessárias para esta família.` }));
+      return [];
+    }
+  });
+  const firstKind = series[0]?.kind;
+  const xSpec = ["box", "violin"].includes(firstKind ?? "") ? { ...panel.xAxis, label: "Distribuição" }
+    : firstKind === "histogram" ? { ...panel.xAxis, label: "Valores" }
+      : firstKind === "qq" ? { ...panel.xAxis, label: "Quantil normal teórico" } : panel.xAxis;
+  const ySpec = firstKind === "histogram" ? { ...panel.yAxis, label: "Contagem" }
+    : firstKind === "qq" ? { ...panel.yAxis, label: "Quantil amostral" }
+      : firstKind === "residual" ? { ...panel.yAxis, label: "Resíduo" } : panel.yAxis;
+  const xAxis = buildAxis(xSpec, viewport, path + ".xAxis", false, "x", series.filter((item) => item.visible).map((item) => item.x));
+  const yAxis = buildAxis(ySpec, viewport, path + ".yAxis", true, "y", series.filter((item) => item.visible).map((item) => item.y));
   return Object.freeze({
     id: panel.id,
     bounds: freezeRect(bounds),
@@ -314,6 +375,7 @@ export function buildScene(specInput: FigureSpec, resolver: DatasetResolver, vie
     sceneFail("invalid_viewport", "$.viewport.devicePixelRatio", "deve ser finito e positivo");
   }
   const normalizedViewport = Object.freeze({ width: viewport.width, height: viewport.height, devicePixelRatio });
+  const preflight: ScenePreflightIssue[] = [];
   const panelCount = spec.panels.length;
   const columns = Math.ceil(Math.sqrt(panelCount));
   const rows = Math.ceil(panelCount / columns);
@@ -328,7 +390,7 @@ export function buildScene(specInput: FigureSpec, resolver: DatasetResolver, vie
       width: Math.max(1, cellWidth - margins.gapX),
       height: Math.max(1, cellHeight - margins.gapY),
     });
-    return panelScene(panel, resolver, viewport, bounds, spec.figureId, "$.panels[" + index + "]", false);
+    return panelScene(panel, resolver, viewport, bounds, spec.figureId, "$.panels[" + index + "]", false, preflight);
   });
   const insets = spec.insets.map((inset, index) => {
     const parent = panels[0]!;
@@ -338,7 +400,7 @@ export function buildScene(specInput: FigureSpec, resolver: DatasetResolver, vie
       width: inset.bounds.width * parent.plot.width,
       height: inset.bounds.height * parent.plot.height,
     });
-    return panelScene(inset.panel, resolver, viewport, bounds, spec.figureId, "$.insets[" + index + "].panel", true);
+    return panelScene(inset.panel, resolver, viewport, bounds, spec.figureId, "$.insets[" + index + "].panel", true, preflight);
   });
   const objects = spec.objects.map((object) => Object.freeze({
     id: object.id,
@@ -350,7 +412,6 @@ export function buildScene(specInput: FigureSpec, resolver: DatasetResolver, vie
     for (const series of panel.series) revisionPairs.set(series.datasetId, series.revision);
   }
   const axisDomains = viewport.axisDomains ?? {};
-  const preflight: ScenePreflightIssue[] = [];
   const inspectAxis = (axis: AxisSpec): void => {
     for (const entry of axis.breaks ?? []) {
       if (spec.preset === "journal" && entry.mark === "none") {
@@ -372,6 +433,13 @@ export function buildScene(specInput: FigureSpec, resolver: DatasetResolver, vie
   for (const inset of spec.insets) {
     inspectAxis(inset.panel.xAxis);
     inspectAxis(inset.panel.yAxis);
+  }
+  for (const panel of [...panels, ...insets]) for (const series of panel.series) {
+    let hasPoint = false;
+    for (let i = 0; i < Math.min(series.x.length, series.y.length); i++) {
+      if (Number.isFinite(Number(series.x[i])) && Number.isFinite(Number(series.y[i])) && (!series.z || Number.isFinite(Number(series.z[i])))) { hasPoint = true; break; }
+    }
+    if (!hasPoint) preflight.push(Object.freeze({ code: "empty_series", severity: "warning", seriesId: series.id, message: "A série não contém pontos finitos para desenhar nesta família." }));
   }
   const keyInput = [
     serializeFigureSpec(spec),

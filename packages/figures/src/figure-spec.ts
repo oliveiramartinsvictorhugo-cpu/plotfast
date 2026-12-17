@@ -14,8 +14,15 @@ export type AxisSpec = {
   id: string;
   scale: "linear" | "log" | "date";
   domain: [number, number];
+  autoDomain?: boolean;
   label: string;
   breaks?: AxisBreakSpec[];
+  showPrimary?: boolean;
+  showOpposite?: boolean;
+  majorTicks?: number;
+  minorTicks?: number;
+  numberFormat?: "auto" | "fixed" | "scientific";
+  decimals?: number;
 };
 
 export type SeriesSpec = {
@@ -23,10 +30,18 @@ export type SeriesSpec = {
   datasetId: string;
   xColumn: string;
   yColumn: string;
-  kind: "line" | "scatter" | "bar" | "area";
+  xErrorColumn?: string;
+  yErrorColumn?: string;
+  zColumn?: string;
+  kind: "line" | "scatter" | "step" | "area" | "bar" | "errorBars" | "histogram" | "histogram2d" | "box" | "violin" | "heatmap" | "contour" | "image" | "qq" | "residual";
   color: string;
   lineWidth: number;
   visible: boolean;
+  lineStyle?: "solid" | "dashed" | "dotted";
+  marker?: "none" | "circle" | "square" | "triangle";
+  markerSize?: number;
+  offsetX?: number;
+  offsetY?: number;
 };
 
 export type PanelSpec = {
@@ -43,9 +58,9 @@ export type InsetsSpec = {
 };
 
 export type FigureObjectSpec =
-  | { id: string; kind: "text"; x: number; y: number; text: string; fontSize: number }
-  | { id: string; kind: "line" | "arrow"; x1: number; y1: number; x2: number; y2: number; color: string; lineWidth: number }
-  | { id: string; kind: "rectangle"; x: number; y: number; width: number; height: number; stroke: string; fill: string };
+  | { id: string; kind: "text"; x: number; y: number; text: string; fontSize: number; visible?: boolean }
+  | { id: string; kind: "line" | "arrow"; x1: number; y1: number; x2: number; y2: number; color: string; lineWidth: number; visible?: boolean }
+  | { id: string; kind: "rectangle"; x: number; y: number; width: number; height: number; stroke: string; fill: string; visible?: boolean };
 
 export type FigureSpecV1 = {
   schemaVersion: typeof FIGURE_SPEC_VERSION;
@@ -102,6 +117,17 @@ function number(value: unknown, path: string, min = -Infinity): number {
   return value;
 }
 
+function boundedInteger(value: unknown, path: string, min: number, max: number): number {
+  const parsed = number(value, path, min);
+  if (!Number.isInteger(parsed) || parsed > max) fail(path, `esperado inteiro entre ${min} e ${max}`);
+  return parsed;
+}
+
+function oneOf<T extends string>(value: unknown, options: readonly T[], path: string): T {
+  if (typeof value !== "string" || !options.includes(value as T)) return fail(path, "opção inválida");
+  return value as T;
+}
+
 function bool(value: unknown, path: string): boolean {
   if (typeof value !== "boolean") return fail(path, "esperado boolean");
   return value;
@@ -129,7 +155,7 @@ function parseBreak(value: unknown, path: string): AxisBreakSpec {
 }
 
 function parseAxis(value: unknown, path: string): AxisSpec {
-  const item = record(value, path, ["id", "scale", "domain", "label", "breaks"]);
+  const item = record(value, path, ["id", "scale", "domain", "autoDomain", "label", "breaks", "showPrimary", "showOpposite", "majorTicks", "minorTicks", "numberFormat", "decimals"]);
   const scale = item.scale;
   if (scale !== "linear" && scale !== "log" && scale !== "date") fail(path + ".scale", "escala inválida");
   if (!Array.isArray(item.domain) || item.domain.length !== 2) fail(path + ".domain", "esperado par [mínimo, máximo]");
@@ -152,24 +178,40 @@ function parseAxis(value: unknown, path: string): AxisSpec {
   }
   return {
     id: string(item.id, path + ".id"), scale, domain,
+    ...(item.autoDomain === undefined ? {} : { autoDomain: bool(item.autoDomain, path + ".autoDomain") }),
     label: string(item.label, path + ".label", false),
     ...(breaks ? { breaks } : {}),
+    ...(item.showPrimary === undefined ? {} : { showPrimary: bool(item.showPrimary, path + ".showPrimary") }),
+    ...(item.showOpposite === undefined ? {} : { showOpposite: bool(item.showOpposite, path + ".showOpposite") }),
+    ...(item.majorTicks === undefined ? {} : { majorTicks: boundedInteger(item.majorTicks, path + ".majorTicks", 2, 20) }),
+    ...(item.minorTicks === undefined ? {} : { minorTicks: boundedInteger(item.minorTicks, path + ".minorTicks", 0, 10) }),
+    ...(item.numberFormat === undefined ? {} : { numberFormat: oneOf(item.numberFormat, ["auto", "fixed", "scientific"] as const, path + ".numberFormat") }),
+    ...(item.decimals === undefined ? {} : { decimals: boundedInteger(item.decimals, path + ".decimals", 0, 10) }),
   };
 }
 
 function parseSeries(value: unknown, path: string): SeriesSpec {
-  const item = record(value, path, ["id", "datasetId", "xColumn", "yColumn", "kind", "color", "lineWidth", "visible"]);
+  const item = record(value, path, ["id", "datasetId", "xColumn", "yColumn", "xErrorColumn", "yErrorColumn", "zColumn", "kind", "color", "lineWidth", "visible", "lineStyle", "marker", "markerSize", "offsetX", "offsetY"]);
   const kind = item.kind;
-  if (kind !== "line" && kind !== "scatter" && kind !== "bar" && kind !== "area") fail(path + ".kind", "tipo de série inválido");
+  const supported = ["line", "scatter", "step", "area", "bar", "errorBars", "histogram", "histogram2d", "box", "violin", "heatmap", "contour", "image", "qq", "residual"];
+  if (typeof kind !== "string" || !supported.includes(kind)) fail(path + ".kind", "tipo de série inválido");
   return {
     id: string(item.id, path + ".id"),
     datasetId: string(item.datasetId, path + ".datasetId"),
     xColumn: string(item.xColumn, path + ".xColumn"),
     yColumn: string(item.yColumn, path + ".yColumn"),
-    kind,
+    ...(item.xErrorColumn === undefined ? {} : { xErrorColumn: string(item.xErrorColumn, path + ".xErrorColumn") }),
+    ...(item.yErrorColumn === undefined ? {} : { yErrorColumn: string(item.yErrorColumn, path + ".yErrorColumn") }),
+    ...(item.zColumn === undefined ? {} : { zColumn: string(item.zColumn, path + ".zColumn") }),
+    kind: kind as SeriesSpec["kind"],
     color: string(item.color, path + ".color"),
     lineWidth: number(item.lineWidth, path + ".lineWidth", 0),
     visible: bool(item.visible, path + ".visible"),
+    ...(item.lineStyle === undefined ? {} : { lineStyle: oneOf(item.lineStyle, ["solid", "dashed", "dotted"] as const, path + ".lineStyle") }),
+    ...(item.marker === undefined ? {} : { marker: oneOf(item.marker, ["none", "circle", "square", "triangle"] as const, path + ".marker") }),
+    ...(item.markerSize === undefined ? {} : { markerSize: number(item.markerSize, path + ".markerSize", 0) }),
+    ...(item.offsetX === undefined ? {} : { offsetX: number(item.offsetX, path + ".offsetX") }),
+    ...(item.offsetY === undefined ? {} : { offsetY: number(item.offsetY, path + ".offsetY") }),
   };
 }
 
@@ -188,28 +230,28 @@ function parseObject(value: unknown, path: string): FigureObjectSpec {
   const item = value as UnknownRecord;
   const kind = item.kind;
   if (kind === "text") {
-    const o = record(item, path, ["id", "kind", "x", "y", "text", "fontSize"]);
+    const o = record(item, path, ["id", "kind", "x", "y", "text", "fontSize", "visible"]);
     return {
       id: string(o.id, path + ".id"), kind,
       x: number(o.x, path + ".x"), y: number(o.y, path + ".y"),
-      text: string(o.text, path + ".text", false), fontSize: number(o.fontSize, path + ".fontSize", 0),
+      text: string(o.text, path + ".text", false), fontSize: number(o.fontSize, path + ".fontSize", 0), ...(o.visible === undefined ? {} : { visible: bool(o.visible, path + ".visible") }),
     };
   }
   if (kind === "line" || kind === "arrow") {
-    const o = record(item, path, ["id", "kind", "x1", "y1", "x2", "y2", "color", "lineWidth"]);
+    const o = record(item, path, ["id", "kind", "x1", "y1", "x2", "y2", "color", "lineWidth", "visible"]);
     return {
       id: string(o.id, path + ".id"), kind,
       x1: number(o.x1, path + ".x1"), y1: number(o.y1, path + ".y1"),
-      x2: number(o.x2, path + ".x2"), y2: number(o.y2, path + ".y2"),
+      x2: number(o.x2, path + ".x2"), y2: number(o.y2, path + ".y2"), ...(o.visible === undefined ? {} : { visible: bool(o.visible, path + ".visible") }),
       color: string(o.color, path + ".color"), lineWidth: number(o.lineWidth, path + ".lineWidth", 0),
     };
   }
   if (kind === "rectangle") {
-    const o = record(item, path, ["id", "kind", "x", "y", "width", "height", "stroke", "fill"]);
+    const o = record(item, path, ["id", "kind", "x", "y", "width", "height", "stroke", "fill", "visible"]);
     return {
       id: string(o.id, path + ".id"), kind,
       x: number(o.x, path + ".x"), y: number(o.y, path + ".y"),
-      width: number(o.width, path + ".width", 0), height: number(o.height, path + ".height", 0),
+      width: number(o.width, path + ".width", 0), height: number(o.height, path + ".height", 0), ...(o.visible === undefined ? {} : { visible: bool(o.visible, path + ".visible") }),
       stroke: string(o.stroke, path + ".stroke"), fill: string(o.fill, path + ".fill", false),
     };
   }

@@ -32,6 +32,7 @@ export type FigureControllerSnapshot = Readonly<{
 
 /** Emits selection intents and persists FigureSpec edits only through reversible host commands. */
 export class FigureController {
+  readonly loadWarning: string | null;
   private spec: FigureSpec;
   private persistedJson: string | null;
   private selectedObjectId: string | null = null;
@@ -44,7 +45,12 @@ export class FigureController {
     this.spec = validateFigureSpec(initialSpec);
     this.initialFigure = validateFigureSpec(initialSpec);
     this.persistedJson = persistedJson;
-    if (persistedJson !== null) this.spec = validateFigureSpec(JSON.parse(persistedJson) as unknown);
+    let warning: string | null = null;
+    if (persistedJson !== null) {
+      try { this.spec = validateFigureSpec(JSON.parse(persistedJson) as unknown); }
+      catch (cause) { warning = `A figura salva está inválida. Uma figura temporária foi aberta: ${cause instanceof Error ? cause.message : String(cause)}`; }
+    }
+    this.loadWarning = warning;
   }
 
   snapshot(): FigureControllerSnapshot {
@@ -84,6 +90,62 @@ export class FigureController {
     draft.objects.push(object);
     await this.commit(draft);
     this.selectObject(object.id);
+  }
+
+  async updateObject(objectId: string, changes: Readonly<Record<string, string | number | boolean>>): Promise<void> {
+    const draft = this.copySpec();
+    const object = draft.objects.find((entry) => entry.id === objectId);
+    if (!object) throw new Error("Objeto inexistente na FigureSpec: " + objectId);
+    Object.assign(object, changes);
+    await this.commit(draft);
+  }
+
+  async setObjectVisible(objectId: string, visible: boolean): Promise<void> {
+    await this.updateObject(objectId, { visible });
+  }
+
+  async setSeriesKind(seriesId: string, kind: FigureSpec["panels"][number]["series"][number]["kind"]): Promise<void> {
+    const draft = this.copySpec();
+    const panel = draft.panels.find((entry) => entry.series.some((series) => series.id === seriesId));
+    if (!panel) throw new Error("Série inexistente na FigureSpec: " + seriesId);
+    for (const series of panel.series) series.kind = kind;
+    await this.commit(draft);
+  }
+
+  async updateAxis(axisId: string, changes: Partial<import("./figure-spec.js").AxisSpec>): Promise<void> {
+    const draft = this.copySpec();
+    const axis = [...draft.panels, ...draft.insets.map((inset) => inset.panel)].flatMap((panel) => [panel.xAxis, panel.yAxis]).find((entry) => entry.id === axisId);
+    if (!axis) throw new Error("Eixo inexistente na FigureSpec: " + axisId);
+    Object.assign(axis, changes);
+    await this.commit(draft);
+  }
+
+  async updateSeries(seriesId: string, changes: Partial<import("./figure-spec.js").SeriesSpec>): Promise<void> {
+    const draft = this.copySpec();
+    const series = [...draft.panels, ...draft.insets.map((inset) => inset.panel)].flatMap((panel) => panel.series).find((entry) => entry.id === seriesId);
+    if (!series) throw new Error("Série inexistente na FigureSpec: " + seriesId);
+    Object.assign(series, changes);
+    await this.commit(draft);
+  }
+
+  async addFitSeries(datasetId: string, curveDatasetId: string, residualDatasetId: string, analysisText: string, analysisRecord: string, domain: [number, number], fittedDomain: [number, number], residualDomain: [number, number]): Promise<void> {
+    const draft = this.copySpec();
+    const sourcePanel = draft.panels.find((panel) => panel.series.some((series) => series.datasetId === datasetId));
+    const source = sourcePanel?.series.find((series) => series.datasetId === datasetId);
+    if (!source || !sourcePanel) throw new Error("Série do dataset não encontrada na figura.");
+    const suffix = `fit-${this.nextObjectId++}`;
+    sourcePanel.series.push({ ...source, id: `${suffix}-curve`, datasetId: curveDatasetId, kind: "line", color: "#cc79a7", lineWidth: 1.8, visible: true });
+    draft.panels.push({
+      id: `${suffix}-residual-panel`,
+      xAxis: { ...sourcePanel.xAxis, id: `${suffix}-x`, domain, autoDomain: true },
+      yAxis: { id: `${suffix}-y`, scale: "linear", domain: residualDomain, autoDomain: true, label: "Resíduo (Y)" },
+      series: [{ ...source, id: `${suffix}-residual`, datasetId: residualDatasetId, kind: "scatter", color: "#009e73", lineWidth: 1.25, visible: true }],
+    });
+    draft.objects.push({ id: `${suffix}-record`, kind: "text", x: 0.04, y: 0.96, text: analysisText, fontSize: 8 });
+    draft.objects.push({ id: `${suffix}-metadata`, kind: "text", x: 0, y: 0, text: analysisRecord, fontSize: 1, visible: false });
+    sourcePanel.yAxis.domain = [Math.min(sourcePanel.yAxis.domain[0], fittedDomain[0]), Math.max(sourcePanel.yAxis.domain[1], fittedDomain[1])];
+    sourcePanel.yAxis.autoDomain = true;
+    await this.commit(draft);
   }
 
   async addText(text = "Texto"): Promise<string> {

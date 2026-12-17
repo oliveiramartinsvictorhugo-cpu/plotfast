@@ -48,6 +48,20 @@ function memoryPort(): FigureCommandPort {
 }
 
 describe("FigureController", () => {
+  it("persists axis and curve appearance with undo and redo", async () => {
+    const spec = structuredClone(fixture);
+    spec.panels[0]!.series.push({ id: "curve", datasetId: "data", xColumn: "x", yColumn: "y", kind: "line", color: "#2255aa", lineWidth: 1, visible: true });
+    const controller = new FigureController(spec, memoryPort());
+    await controller.updateAxis("x", { showOpposite: true, majorTicks: 8, numberFormat: "fixed", decimals: 1 });
+    await controller.updateSeries("curve", { color: "#1f7a6c", lineStyle: "dashed", marker: "square", markerSize: 4, offsetX: 2, offsetY: -3 });
+    expect(controller.snapshot().spec.panels[0]!.series[0]).toMatchObject({ marker: "square", offsetX: 2, offsetY: -3 });
+    expect(await controller.undo()).toBe(true);
+    expect(controller.snapshot().spec.panels[0]!.series[0]!.marker).toBeUndefined();
+    expect(await controller.undo()).toBe(true);
+    expect(controller.snapshot().spec.panels[0]!.xAxis.showOpposite).toBeUndefined();
+    expect(await controller.redo()).toBe(true);
+    expect(controller.snapshot().spec.panels[0]!.xAxis.majorTicks).toBe(8);
+  });
   it("commits break edits as reversible commands and keeps selection transient", async () => {
     const port = memoryPort();
     const controller = new FigureController(fixture, port);
@@ -76,5 +90,26 @@ describe("FigureController", () => {
     const activeShortcuts = INITIAL_FIGURE_TOOLS.filter(({ id }) =>
       ["pointer", "text", "arrow", "line", "rectangle", "axis-break"].includes(id));
     expect(new Set(activeShortcuts.map((tool) => tool.shortcut.toLowerCase())).size).toBe(activeShortcuts.length);
+  });
+
+  it("updates annotation properties and visibility through reversible figure commands", async () => {
+    const controller = new FigureController(fixture, memoryPort());
+    const id = await controller.addText("Nota");
+    await controller.updateObject(id, { text: "Pico", fontSize: 14 });
+    await controller.setObjectVisible(id, false);
+    expect(controller.snapshot().spec.objects[0]).toMatchObject({ text: "Pico", fontSize: 14, visible: false });
+    expect(await controller.undo()).toBe(true);
+    expect(controller.snapshot().spec.objects[0]?.visible).toBeUndefined();
+    expect(await controller.redo()).toBe(true);
+    expect(controller.snapshot().spec.objects[0]).toMatchObject({ visible: false });
+  });
+
+  it("persists series kind changes through the figure history", async () => {
+    const spec = { ...fixture, panels: [{ ...fixture.panels[0]!, series: [{ id: "s1", datasetId: "d1", xColumn: "x", yColumn: "y", kind: "line" as const, color: "#000000", lineWidth: 1, visible: true }] }] };
+    const controller = new FigureController(spec, memoryPort());
+    await controller.setSeriesKind("s1", "scatter");
+    expect(controller.snapshot().spec.panels[0]!.series[0]!.kind).toBe("scatter");
+    expect(await controller.undo()).toBe(true);
+    expect(controller.snapshot().spec.panels[0]!.series[0]!.kind).toBe("line");
   });
 });

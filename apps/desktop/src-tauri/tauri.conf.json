@@ -15,7 +15,8 @@
         "title": "PlotFast Desktop",
         "width": 1100,
         "height": 720,
-        "resizable": true
+        "resizable": true,
+        "dragDropEnabled": false
       }
     ],
     "security": {
@@ -31,6 +32,9 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "resources": {
+      "../../../native/build/plotfast_sidecar.exe": "plotfast_sidecar.exe"
+    }
   }
 }

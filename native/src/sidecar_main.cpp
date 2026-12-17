@@ -32,6 +32,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 #if defined(_WIN32)
 #include <fcntl.h>  // _O_BINARY
@@ -80,6 +81,58 @@ int main(int argc, char** argv) {
   // modo binário puro. (Design.md, risco "stdout em modo texto corromper bytes".)
   _setmode(_fileno(stdout), _O_BINARY);
 #endif
+
+  if (argc == 2 && std::strcmp(argv[1], "--fit-v2") == 0) {
+    // Binary PFF2 request; all scientific arrays cross this process boundary
+    // as little-endian bytes, never JSON numbers.
+#if defined(_WIN32)
+    _setmode(_fileno(stdin), _O_BINARY);
+#endif
+    std::vector<unsigned char> bytes;
+    unsigned char block[65536];
+    size_t bytes_read = std::fread(block, 1, sizeof(block), stdin);
+    while (bytes_read > 0) { bytes.insert(bytes.end(), block, block + bytes_read); bytes_read = std::fread(block, 1, sizeof(block), stdin); }
+    auto get32 = [&bytes](size_t at, uint32_t* value) {
+      if (at + 4 > bytes.size()) return false;
+      *value = static_cast<uint32_t>(bytes[at]) | (static_cast<uint32_t>(bytes[at + 1]) << 8) |
+        (static_cast<uint32_t>(bytes[at + 2]) << 16) | (static_cast<uint32_t>(bytes[at + 3]) << 24);
+      return true;
+    };
+    if (bytes.size() < 56 || std::memcmp(bytes.data(), "PFF2", 4) != 0) return 10;
+    uint32_t version, model, n, k, weight_mode, max_iterations;
+    if (!get32(4, &version) || !get32(8, &model) || !get32(12, &n) || !get32(16, &k) ||
+        !get32(20, &weight_mode) || !get32(24, &max_iterations) || version != 1 || n == 0 || k == 0 ||
+        n > static_cast<uint32_t>(INT32_MAX) || k > static_cast<uint32_t>(INT32_MAX)) return 10;
+    const size_t arrays_bytes = static_cast<size_t>(3 * n + 3 * k) * sizeof(double) + k;
+    if (bytes.size() != 56 + arrays_bytes) return 10;
+    auto get_double = [&bytes](size_t at) { double value; std::memcpy(&value, bytes.data() + at, sizeof(value)); return value; };
+    const double function_tol = get_double(28), gradient_tol = get_double(36), parameter_tol = get_double(44);
+    size_t at = 56;
+    std::vector<std::vector<double>> arrays; arrays.reserve(6);
+    auto array = [&bytes, &at, &arrays](uint32_t count) {
+      arrays.emplace_back(count);
+      std::memcpy(arrays.back().data(), bytes.data() + at, static_cast<size_t>(count) * sizeof(double));
+      at += static_cast<size_t>(count) * sizeof(double);
+      return arrays.back().data();
+    };
+    const double* x = array(n); const double* y = array(n); const double* w = array(n);
+    const double* lower = array(k); const double* upper = array(k); const double* starts = array(k);
+    const uint8_t* fixed = bytes.data() + at;
+    pf_fit_input input{}; input.model = static_cast<int32_t>(model); input.n = static_cast<int32_t>(n); input.k = static_cast<int32_t>(k);
+    input.n_starts = 1; input.x = x; input.y = y; input.w = w; input.lower = lower; input.upper = upper; input.starts = starts; input.fixed = fixed;
+    input.weight_mode = static_cast<int32_t>(weight_mode); input.max_iterations = static_cast<int32_t>(max_iterations);
+    input.function_tolerance = function_tol; input.gradient_tolerance = gradient_tol; input.parameter_tolerance = parameter_tol;
+    size_t out_count = 0;
+    if (pf_fit_output_size(input.n, input.k, &out_count) != PF_OK) return 11;
+    std::vector<double> output(out_count);
+    const pf_status fit_status = pf_fit(&input, output.data(), output.size());
+    if (fit_status != PF_OK) return 12;
+    if (out_count > UINT32_MAX) return 11;
+    const unsigned char header[12] = {'P','F','R','2', 1,0,0,0, static_cast<unsigned char>(out_count),
+      static_cast<unsigned char>(out_count >> 8), static_cast<unsigned char>(out_count >> 16), static_cast<unsigned char>(out_count >> 24)};
+    if (!write_all_stdout(header, sizeof(header)) || !write_all_stdout(output.data(), output.size() * sizeof(double))) return 4;
+    return 0;
+  }
 
   uint64_t n_points = 1000000;  // padrão do Spike 3: 1 milhão
   uint64_t seed = 0;

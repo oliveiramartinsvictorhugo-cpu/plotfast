@@ -16,4 +16,18 @@ export default defineConfig({
       ignored: ["**/src-tauri/**"],
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const normalizedId = id.replaceAll("\\", "/");
+          if (normalizedId.includes("/dockview-react/")
+            || normalizedId.includes("/dockview-core/")
+            || normalizedId.includes("/node_modules/dockview/")) return "dockview";
+          if (normalizedId.includes("/packages/figures/src/")) return "figures";
+          return undefined;
+        },
+      },
+    },
+  },
 });
