@@ -14,12 +14,14 @@ import type {
   ImportChunkStream,
   ImportTextDatasetCommand,
   ImportTextDatasetSession,
+  LocalTextImportFile,
   ProjectHandle,
   ProjectTree,
 } from "./model.js";
 import type { FitExecutionResult, PreparedFitRequest } from "@plotfast/fit";
 
 export type { ImportChunkStream, ImportTextDatasetCommand, ImportTextDatasetSession } from "./model.js";
+export type { LocalTextImportFile } from "./model.js";
 
 // --- Comandos mínimos de prova (design.md §6) -----------------------------
 //
@@ -167,6 +169,14 @@ export class PlotFastHostError extends Error {
 // --- A interface -----------------------------------------------------------
 
 export interface PlotFastHost {
+  /** True when the host offers a native file dialog. */
+  readonly nativeFileDialog: boolean;
+  chooseProjectFile(): Promise<string | null>;
+  chooseNewProjectPath(): Promise<string | null>;
+  createProject(path: string): Promise<OpenResult>;
+  chooseTextImportFile(): Promise<LocalTextImportFile | null>;
+  readTextImportFile(path: string): Promise<LocalTextImportFile>;
+
   // Ciclo de vida (conexão quente no núcleo; o handle identifica o projeto).
   openProject(path: string): Promise<OpenResult>;
   closeProject(handle: ProjectHandle): Promise<void>;

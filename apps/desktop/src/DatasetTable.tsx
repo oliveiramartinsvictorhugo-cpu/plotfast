@@ -8,6 +8,7 @@ interface Props {
   handle: ProjectHandle | null;
   readOnly: boolean;
   measurements: MeasurementNode[];
+  preferredDatasetId: string | null;
   onHistory: (history: HistoryState) => void;
   onChanged: () => Promise<void>;
 }
@@ -18,8 +19,9 @@ const ROLE_OPTIONS: { value: DatasetColumn["role"]; label: string }[] = [
   { value: "label", label: "Rótulo" }, { value: "group", label: "Grupo" }, { value: "ignore", label: "Ignorar" },
 ];
 
-export function DatasetTable({ host, handle, readOnly, measurements, onHistory, onChanged }: Props): React.JSX.Element {
+export function DatasetTable({ host, handle, readOnly, measurements, preferredDatasetId, onHistory, onChanged }: Props): React.JSX.Element {
   const datasets = measurements.filter((measurement) => measurement.datasetId && measurement.columns?.length);
+  const datasetIdsKey = datasets.map((item) => item.datasetId).join("\u0000");
   const [datasetId, setDatasetId] = useState<string>(datasets[0]?.datasetId ?? "");
   const dataset = datasets.find((item) => item.datasetId === datasetId) ?? datasets[0];
   const columns = dataset?.columns ?? [];
@@ -47,6 +49,12 @@ export function DatasetTable({ host, handle, readOnly, measurements, onHistory, 
   const loaded = handle !== null && dataset !== undefined;
   const prefixRows = useMemo(() => rowCounts.reduce<number[]>((prefix, count) => [...prefix, (prefix.at(-1) ?? 0) + count], [0]), [rowCounts]);
   const allRows = prefixRows.at(-1) ?? dataset?.nRows ?? 0;
+
+  useEffect(() => {
+    if (preferredDatasetId !== null && datasets.some((item) => item.datasetId === preferredDatasetId)) {
+      setDatasetId(preferredDatasetId);
+    }
+  }, [datasetIdsKey, preferredDatasetId]);
 
   useEffect(() => {
     if (!loaded || handle === null || dataset?.datasetId === null || dataset?.datasetId === undefined) return;

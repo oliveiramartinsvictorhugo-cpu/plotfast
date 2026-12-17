@@ -50,4 +50,14 @@ describe("text import preview and binary dataset blocks", () => {
     });
     expect(prepared.errors[0]).toMatchObject({ line: 2, column: 2 });
   });
+
+  it("imports tab-separated numeric rows with Windows CRLF endings and no header", () => {
+    const prepared = prepareTextImport(source("5\t210.48285374040623\r\n5.05\t230.48158615601432\r\n5.1\t235.97042298361967"), {
+      encoding: "auto", delimiter: "auto", decimalSeparator: ".", headerLine: null,
+    });
+    expect(prepared.delimiter).toBe("\t");
+    expect(prepared.rowCount).toBe(3);
+    expect(prepared.columns.map((column) => column.dataType)).toEqual(["numeric", "numeric"]);
+    expect(prepared.errors).toEqual([]);
+  });
 });

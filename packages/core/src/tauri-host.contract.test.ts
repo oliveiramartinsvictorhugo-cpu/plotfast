@@ -8,7 +8,7 @@ import {
   runHostContract,
   type TestApi,
 } from "./index.js";
-import { TauriHost } from "./tauri-host.js";
+import { collectChannelBytes, TauriHost } from "./tauri-host.js";
 import { decodeImportChunkPayload } from "./import-protocol.js";
 
 let counter = 0;
@@ -28,30 +28,30 @@ const fixture: HostFixture = {
       async invoke<T>(command: string, args: Record<string, unknown> = {}) {
         let result: unknown;
         switch (command) {
-          case "openProject": {
+          case "open_project": {
             const opened = await backend.openProject(String(args.path));
             result = opened;
             break;
           }
-          case "closeProject": result = await backend.closeProject(String(args.handle)); break;
-          case "projectTree": result = await backend.projectTree(String(args.handle)); break;
-          case "figureSpec": result = await backend.figureSpec(String(args.handle), String(args.figureId)); break;
-          case "datasetCellEdits": result = await backend.datasetCellEdits(String(args.handle), String(args.datasetId)); break;
-          case "datasetChunkRowCounts": result = await backend.datasetChunkRowCounts(String(args.handle), String(args.datasetId)); break;
-          case "beginTextImport": result = await backend.beginTextImport(String(args.handle), args.session as Parameters<BrowserHost["beginTextImport"]>[1]); break;
-          case "abortTextImport": result = await backend.abortTextImport(String(args.handle), String(args.sessionId)); break;
-          case "applyCommand": result = await backend.applyCommand(String(args.handle), args.cmd as Parameters<BrowserHost["applyCommand"]>[1]); break;
+          case "close_project": result = await backend.closeProject(String(args.handle)); break;
+          case "project_tree": result = await backend.projectTree(String(args.handle)); break;
+          case "figure_spec": result = await backend.figureSpec(String(args.handle), String(args.figureId)); break;
+          case "dataset_cell_edits": result = await backend.datasetCellEdits(String(args.handle), String(args.datasetId)); break;
+          case "dataset_chunk_row_counts": result = await backend.datasetChunkRowCounts(String(args.handle), String(args.datasetId)); break;
+          case "begin_text_import": result = await backend.beginTextImport(String(args.handle), args.session as Parameters<BrowserHost["beginTextImport"]>[1]); break;
+          case "abort_text_import": result = await backend.abortTextImport(String(args.handle), String(args.sessionId)); break;
+          case "apply_command": result = await backend.applyCommand(String(args.handle), args.cmd as Parameters<BrowserHost["applyCommand"]>[1]); break;
           case "undo": result = await backend.undo(String(args.handle)); break;
           case "redo": result = await backend.redo(String(args.handle)); break;
-          case "historyState": result = await backend.historyState(String(args.handle)); break;
-          case "createCheckpoint": result = await backend.createCheckpoint(String(args.handle), String(args.name)); break;
-          case "recoveryReport": result = await backend.recoveryReport(String(args.handle)); break;
+          case "history_state": result = await backend.historyState(String(args.handle)); break;
+          case "create_checkpoint": result = await backend.createCheckpoint(String(args.handle), String(args.name)); break;
+          case "recovery_report": result = await backend.recoveryReport(String(args.handle)); break;
           default: throw new Error(`Comando inesperado: ${command}`);
         }
         return result as T;
       },
       async invokeRaw(command, payload) {
-        if (command !== "writeImportChunk") throw new Error(`Comando binário inesperado: ${command}`);
+        if (command !== "write_import_chunk") throw new Error(`Comando binário inesperado: ${command}`);
         const chunk = decodeImportChunkPayload(payload);
         await backend.writeImportChunk(chunk.handle, chunk.sessionId, chunk.stream, chunk.chunkIndex, chunk.offset, chunk.bytes);
       },
@@ -74,6 +74,14 @@ const api: TestApi = {
 describe("Contrato do PlotFastHost — TauriHost (transporte isolado)", () => {
   runHostContract(api, fixture);
 
+  it("aguarda os blocos binários que chegam depois da resposta do invoke", async () => {
+    const result = await collectChannelBytes("read_import_file", async (onChunk) => {
+      setTimeout(() => onChunk(Uint8Array.from([5, 6, 7]).buffer), 0);
+      return 3;
+    });
+    expect([...result]).toEqual([5, 6, 7]);
+  });
+
   it("persiste checkpoints nomeados no estado do histórico", async () => {
     const { host, path } = await fixture.make({});
     const { handle } = await host.openProject(path);
@@ -94,6 +102,22 @@ describe("Contrato do PlotFastHost — TauriHost (transporte isolado)", () => {
       exportPng: async () => new Uint8Array([137, 80, 78, 71]),
     });
     expect([...new Uint8Array(await host.readChunk(opened.handle, "d1", 0))]).toEqual([4, 5, 6]);
+  });
+
+  it("usa o seletor nativo e preserva bytes de arquivo", async () => {
+    const content = new TextEncoder().encode("X,Y\n1,2\n");
+    const host = new TauriHost({
+      invoke: async <T>() => undefined as T,
+      invokeRaw: async () => undefined,
+      readChunk: async () => new ArrayBuffer(0),
+      exportPng: async () => new Uint8Array(0),
+      selectImportPath: async () => "C:\\dados\\medida.csv",
+      readImportFile: async () => content,
+    });
+
+    const selected = await host.chooseTextImportFile();
+    expect(selected?.name).toBe("medida.csv");
+    expect([...selected!.bytes]).toEqual([...content]);
   });
 
   it("preserva erros tipados recebidos do runtime", async () => {

@@ -26,6 +26,7 @@ export type {
   ImportChunkStream,
   ImportTextDatasetCommand,
   ImportTextDatasetSession,
+  LocalTextImportFile,
   MeasurementNode,
   ProjectHandle,
   ProjectTree,

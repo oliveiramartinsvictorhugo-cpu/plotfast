@@ -67,7 +67,7 @@ function extent(values: ArrayLike<number>): [number, number] {
   return [min - padding, max + padding];
 }
 
-async function resolveProjectData(host: PlotFastHost, handle: ProjectHandle): Promise<{ resolver: Resolver; spec: FigureSpec }> {
+export async function resolveProjectData(host: PlotFastHost, handle: ProjectHandle): Promise<{ resolver: Resolver; spec: FigureSpec }> {
   const tree = await host.projectTree(handle);
   const measurements: MeasurementNode[] = [...tree.samples.flatMap((sample) => sample.measurements), ...tree.looseMeasurements];
   const datasets = measurements.filter((item) => item.datasetId && item.columns?.some((column) => column.dataType === "numeric"));

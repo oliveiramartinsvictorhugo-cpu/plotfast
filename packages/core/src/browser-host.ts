@@ -112,6 +112,7 @@ interface ProjectState {
  * com `openProject(path)`.
  */
 export class BrowserHost implements PlotFastHost {
+  readonly nativeFileDialog = false;
   private readonly seeds = new Map<string, BrowserProjectSeed>();
   private readonly open = new Map<ProjectHandle, ProjectState>();
   private handleCounter = 0;
@@ -119,6 +120,24 @@ export class BrowserHost implements PlotFastHost {
   /** Registra o estado inicial de um projeto num caminho (fixture). */
   seed(path: string, seed: BrowserProjectSeed = {}): void {
     this.seeds.set(path, seed);
+  }
+
+  async chooseTextImportFile(): Promise<null> {
+    return null;
+  }
+
+  async readTextImportFile(_path: string): Promise<import("./model.js").LocalTextImportFile> {
+    throw new Error("O BrowserHost não pode ler caminhos locais; use um File do navegador.");
+  }
+
+  async chooseProjectFile(): Promise<null> { return null; }
+
+  async chooseNewProjectPath(): Promise<null> { return null; }
+
+  async createProject(path: string): Promise<OpenResult> {
+    if (this.seeds.has(path)) throw new Error("Já existe um projeto neste caminho.");
+    this.seed(path);
+    return this.openProject(path);
   }
 
   async openProject(path: string): Promise<OpenResult> {

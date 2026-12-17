@@ -4,6 +4,9 @@ export type ResolvedTheme = Exclude<ThemeMode, "system">;
 export const THEME_STORAGE_KEY = "plotfast.ui.theme.v1";
 export const MIN_INTERACTIVE_TARGET_PX = 24;
 
+export { pastedTextFile, readBrowserTextFile } from "./text-file.js";
+export type { TextFilePayload } from "./text-file.js";
+
 /** Okabe–Ito series colors, paired with non-color marks by figure renderers. */
 export const OKABE_ITO_PALETTE = [
   "#000000",

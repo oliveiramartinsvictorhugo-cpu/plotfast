@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Capacidades mínimas do PlotFast Desktop: só o núcleo (comandos do projeto, via ponte PlotFastHost). Sem rede, sem shell; o acesso ao arquivo .plotfast é feito pelo núcleo Rust pelo caminho passado nos comandos (design.md §7).",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "core:event:default", "dialog:allow-open", "dialog:allow-save"]
 }

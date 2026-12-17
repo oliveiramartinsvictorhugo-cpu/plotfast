@@ -184,6 +184,17 @@ fn open_project(
 }
 
 #[tauri::command]
+fn create_project(
+    state: State<'_, state::ProjectRegistry>,
+    path: String,
+) -> Result<tree::OpenResult, String> {
+    project::create_new_project(&path)?;
+    state
+        .open_project(&path)
+        .map_err(|error| format!("O projeto foi criado, mas não pôde ser aberto: {error}"))
+}
+
+#[tauri::command]
 fn close_project(state: State<'_, state::ProjectRegistry>, handle: String) -> Result<(), String> {
     state
         .close_project(&handle)
@@ -221,16 +232,18 @@ fn read_chunk(
     dataset_id: String,
     chunk_index: i64,
     on_chunk: Channel<InvokeResponseBody>,
-) -> Result<(), String> {
+) -> Result<usize, String> {
     let hot = state
         .get(&handle)
         .ok_or_else(|| "projeto não está aberto".to_string())?;
     let bytes = hot
         .with_conn(|conn| tree::read_dataset_chunk(conn, &dataset_id, chunk_index))
         .map_err(|error| error.to_string())?;
+    let byte_count = bytes.len();
     on_chunk
         .send(InvokeResponseBody::Raw(bytes))
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    Ok(byte_count)
 }
 
 #[tauri::command]
@@ -294,6 +307,45 @@ fn write_import_chunk(
     hot.with_conn(|conn| dataset_import::write_chunk(conn, chunk))
 }
 
+/// Transfere arquivo local escolhido no diálogo ou recebido por drag-and-drop
+/// sem converter bytes em um array JSON.
+#[tauri::command]
+fn read_import_file(path: String, on_chunk: Channel<InvokeResponseBody>) -> Result<u64, String> {
+    use std::io::Read;
+
+    const CHUNK_BYTES: usize = 256 * 1024;
+    const MAX_IMPORT_BYTES: u64 = 1_073_741_824;
+    let metadata = std::fs::metadata(&path)
+        .map_err(|error| format!("não foi possível acessar o arquivo: {error}"))?;
+    if !metadata.is_file() {
+        return Err("o caminho selecionado não é um arquivo".into());
+    }
+    if metadata.len() > MAX_IMPORT_BYTES {
+        return Err("arquivo bruto excede o limite de 1 GiB".into());
+    }
+
+    let mut file = std::fs::File::open(&path)
+        .map_err(|error| format!("não foi possível abrir o arquivo: {error}"))?;
+    let mut buffer = vec![0_u8; CHUNK_BYTES];
+    let mut transferred = 0_u64;
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|error| format!("falha ao ler o arquivo: {error}"))?;
+        if read == 0 {
+            break;
+        }
+        transferred = transferred.saturating_add(read as u64);
+        if transferred > MAX_IMPORT_BYTES {
+            return Err("arquivo bruto excede o limite de 1 GiB".into());
+        }
+        on_chunk
+            .send(InvokeResponseBody::Raw(buffer[..read].to_vec()))
+            .map_err(|error| format!("falha ao transmitir arquivo: {error}"))?;
+    }
+    Ok(transferred)
+}
+
 #[tauri::command]
 fn abort_text_import(
     state: State<'_, state::ProjectRegistry>,
@@ -314,11 +366,13 @@ fn export_png(
     height: Option<u32>,
     dpi: Option<f32>,
     on_png: Channel<InvokeResponseBody>,
-) -> Result<(), png_export::PngExportError> {
+) -> Result<usize, png_export::PngExportError> {
     let bytes = png_export::rasterize_svg(&svg, width, height, dpi)?;
+    let byte_count = bytes.len();
     on_png
         .send(InvokeResponseBody::Raw(bytes))
-        .map_err(|error| png_export::PngExportError::IpcSendFailed(error.to_string()))
+        .map_err(|error| png_export::PngExportError::IpcSendFailed(error.to_string()))?;
+    Ok(byte_count)
 }
 
 // O armazenamento e a semântica do histórico vivem em history.rs; estes
@@ -413,11 +467,13 @@ fn recovery_report(
 /// que a ponte chama. Sem plugins de rede/shell nesta fase (§7).
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(state::ProjectRegistry::new())
         .invoke_handler(tauri::generate_handler![
             ping,
             execute_fit,
             cancel_fit,
+            create_project,
             open_project,
             close_project,
             project_tree,
@@ -427,6 +483,7 @@ pub fn run() {
             dataset_chunk_row_counts,
             begin_text_import,
             write_import_chunk,
+            read_import_file,
             abort_text_import,
             export_png,
             apply_command,

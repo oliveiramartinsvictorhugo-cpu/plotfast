@@ -76,6 +76,13 @@ export interface ImportTextDatasetSession {
 
 export type ImportChunkStream = "raw" | "dataset";
 
+/** Local file bytes normalized by the desktop/browser file-access adapter. */
+export interface LocalTextImportFile {
+  name: string;
+  path: string | null;
+  bytes: Uint8Array;
+}
+
 /**
  * Nó de medição na árvore do explorador (só metadados; sem arrays).
  * Promovido de `spikes/f0-4-sqlite-200mb/src/projectHost.ts`.

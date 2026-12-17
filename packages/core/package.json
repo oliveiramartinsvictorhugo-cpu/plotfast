@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@plotfast/fit": "workspace:*",
-    "@tauri-apps/api": "^2.9.0"
+    "@tauri-apps/api": "^2.9.0",
+    "@tauri-apps/plugin-dialog": "^2.0.0"
   }
 }

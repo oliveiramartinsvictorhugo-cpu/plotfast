@@ -103,16 +103,19 @@ function Explorer({ tree, onOpenFigure }: { tree: ProjectTree | null; onOpenFigu
 }
 
 function HomePanel({
-  path, setPath, busy, error, onSubmit, handle, readOnly, onImported,
+  path, setPath, busy, error, onSubmit, onChooseProject, onCreateProject, handle, readOnly, onImported, onImportError,
 }: {
   path: string;
   setPath: (path: string) => void;
   busy: boolean;
   error: string | null;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+  onChooseProject: () => void;
+  onCreateProject: () => void;
   handle: string | null;
   readOnly: boolean;
-  onImported: () => Promise<void>;
+  onImported: (datasetId: string) => Promise<void>;
+  onImportError: (error: string | null) => void;
 }): React.JSX.Element {
   return (
     <section className="home-panel">
@@ -121,18 +124,22 @@ function HomePanel({
         <h1>PlotFast Desktop</h1>
         <p>Organize dados, explore figuras e prepare análises em um único espaço de trabalho.</p>
       </div>
-      <TextImportWizard host={host} handle={handle} readOnly={readOnly} onImported={onImported} />
+      <TextImportWizard host={host} handle={handle} readOnly={readOnly} onImported={onImported} onImportError={onImportError} />
       <div className="home-card">
         <h2>Abrir projeto</h2>
-        <p>Continue um projeto científico local <code>.plotfast</code>.</p>
+        <p>Abra um projeto local <code>.plotfast</code> existente ou crie um novo.</p>
         <form className="open-form" onSubmit={onSubmit}>
           <label htmlFor="project-path">Caminho do projeto</label>
           <div className="project-open-row">
             <input id="project-path" value={path} onChange={(event) => setPath(event.target.value)} required />
             <button type="submit" disabled={busy}>{busy ? "Abrindo…" : "Abrir projeto"}</button>
+            <button type="button" className="project-select-button" disabled={busy} onClick={onChooseProject}>Escolher arquivo…</button>
           </div>
         </form>
-        {error !== null && <p className="error" role="alert">Erro ao abrir o projeto: {error}</p>}
+        <button type="button" className="create-project-button" disabled={busy} onClick={onCreateProject}>
+          {busy ? "Preparando projeto…" : "Novo projeto…"}
+        </button>
+        {error !== null && <p className="error" role="alert">Falha no projeto: {error}</p>}
       </div>
       <div className="home-modules">
         <h2>Espaço de trabalho</h2>
@@ -191,12 +198,17 @@ interface WorkspacePanelContextValue {
   busy: boolean;
   error: string | null;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+  onChooseProject: () => void;
+  onCreateProject: () => void;
   tree: ProjectTree | null;
   figureAdapter: DesktopFigureAdapter | null;
   onHistoryChange: (history: HistoryState) => void;
   handle: string | null;
   readOnly: boolean;
-  onImported: () => Promise<void>;
+  onImported: (datasetId: string) => Promise<void>;
+  onImportError: (error: string | null) => void;
+  refreshTree: () => Promise<void>;
+  preferredDatasetId: string | null;
   onTableHistory: (history: HistoryState) => void;
 }
 
@@ -212,7 +224,8 @@ function HomeDockPanel(): React.JSX.Element {
   const context = useWorkspacePanelContext();
   return <HomePanel path={context.path} setPath={context.setPath} busy={context.busy}
     error={context.error} onSubmit={context.onSubmit} handle={context.handle}
-    readOnly={context.readOnly} onImported={context.onImported} />;
+    onChooseProject={context.onChooseProject} onCreateProject={context.onCreateProject}
+    readOnly={context.readOnly} onImported={context.onImported} onImportError={context.onImportError} />;
 }
 
 function FigureDockPanel(): React.JSX.Element {
@@ -225,8 +238,8 @@ function FigureDockPanel(): React.JSX.Element {
 function TableDockPanel(): React.JSX.Element {
   const context = useWorkspacePanelContext();
   const measurements = [...(context.tree?.samples.flatMap((sample) => sample.measurements) ?? []), ...(context.tree?.looseMeasurements ?? [])];
-  return <DatasetTable host={host} handle={context.handle} readOnly={context.readOnly} measurements={measurements}
-    onHistory={context.onTableHistory} onChanged={context.onImported} />;
+  return <DatasetTable host={host} handle={context.handle} readOnly={context.readOnly} measurements={measurements} preferredDatasetId={context.preferredDatasetId}
+    onHistory={context.onTableHistory} onChanged={context.refreshTree} />;
 }
 
 function AnalysisDockPanel(): React.JSX.Element {
@@ -256,7 +269,9 @@ export function App(): React.JSX.Element {
   const [tree, setTree] = useState<ProjectTree | null>(null);
   const [figureAdapter, setFigureAdapter] = useState<DesktopFigureAdapter | null>(null);
   const [history, setHistory] = useState<HistoryState | null>(null);
+  const [preferredDatasetId, setPreferredDatasetId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [explorerCollapsed, setExplorerCollapsed] = useState(false);
   const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">(() =>
@@ -285,26 +300,15 @@ export function App(): React.JSX.Element {
     void figureAdapter.historyState().then(setHistory).catch(() => setHistory(null));
   }, [figureAdapter]);
 
-  const openProject = useCallback(async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
-    event.preventDefault();
+  const activateProjectPath = useCallback(async (projectPath: string, create: boolean): Promise<void> => {
     setBusy(true);
     setError(null);
-    setTree(null);
-    setFigureAdapter(null);
-    setHistory(null);
-    if (handle !== null) {
-      await host.closeProject(handle).catch(() => undefined);
-      setHandle(null);
-    }
+    let openedHandle: string | null = null;
     try {
-      const opened = await host.openProject(path.trim());
-      let figure: DesktopFigureAdapter;
-      try {
-        figure = await DesktopFigureAdapter.open(host, opened.handle);
-      } catch (cause) {
-        await host.closeProject(opened.handle).catch(() => undefined);
-        throw cause;
-      }
+      const opened = create ? await host.createProject(projectPath) : await host.openProject(projectPath);
+      openedHandle = opened.handle;
+      const figure = await DesktopFigureAdapter.open(host, opened.handle);
+      setPath(projectPath);
       setHandle(opened.handle);
       setReadOnly(opened.readOnly);
       setTree(opened.tree);
@@ -312,17 +316,58 @@ export function App(): React.JSX.Element {
       dockApi.current?.getPanel("figure")?.api.setActive();
       setActivePanelId("figure");
     } catch (cause) {
+      if (openedHandle !== null) await host.closeProject(openedHandle).catch(() => undefined);
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setBusy(false);
     }
-  }, [handle, path]);
+  }, []);
+
+  const openProject = useCallback((event: React.FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    void activateProjectPath(path.trim(), false);
+  }, [activateProjectPath, path]);
+
+  const chooseProject = useCallback(async (): Promise<void> => {
+    setError(null);
+    try {
+      const selectedPath = await host.chooseProjectFile();
+      if (selectedPath !== null) await activateProjectPath(selectedPath, false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, [activateProjectPath]);
+
+  const createProject = useCallback(async (): Promise<void> => {
+    setError(null);
+    try {
+      const selectedPath = await host.chooseNewProjectPath();
+      if (selectedPath !== null) await activateProjectPath(selectedPath, true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, [activateProjectPath]);
 
   const refreshTree = useCallback(async (): Promise<void> => {
     if (handle === null) return;
     setTree(await host.projectTree(handle));
     const currentHistory = await host.historyState(handle);
     setHistory(currentHistory);
+  }, [handle]);
+
+  const refreshAfterImport = useCallback(async (datasetId: string): Promise<void> => {
+    if (handle === null) return;
+    const [nextTree, nextFigure, nextHistory] = await Promise.all([
+      host.projectTree(handle),
+      DesktopFigureAdapter.open(host, handle),
+      host.historyState(handle),
+    ]);
+    setTree(nextTree);
+    setFigureAdapter(nextFigure);
+    setHistory(nextHistory);
+    setPreferredDatasetId(datasetId);
+    dockApi.current?.getPanel("table")?.api.setActive();
+    setActivePanelId("table");
   }, [handle]);
 
   const activatePanel = useCallback((id: WorkspacePanelId): void => {
@@ -384,9 +429,11 @@ export function App(): React.JSX.Element {
   }
 
   const panelContext = useMemo<WorkspacePanelContextValue>(() => ({
-    path, setPath, busy, error, onSubmit: (event) => { void openProject(event); },
-    tree, figureAdapter, onHistoryChange: setHistory, handle, readOnly, onImported: refreshTree, onTableHistory: setHistory,
-  }), [path, busy, error, openProject, tree, figureAdapter, handle, readOnly, refreshTree]);
+    path, setPath, busy, error, onSubmit: (event) => { openProject(event); },
+    onChooseProject: () => { void chooseProject(); }, onCreateProject: () => { void createProject(); },
+    tree, figureAdapter, onHistoryChange: setHistory, handle, readOnly, onImported: refreshAfterImport, onImportError: setImportError,
+    preferredDatasetId, refreshTree, onTableHistory: setHistory,
+  }), [path, busy, error, openProject, chooseProject, createProject, tree, figureAdapter, handle, readOnly, refreshAfterImport, preferredDatasetId, refreshTree]);
 
   return (
     <main className={`app-shell explorer-${explorerCollapsed ? "collapsed" : "open"}`}>
@@ -437,7 +484,7 @@ export function App(): React.JSX.Element {
         <span><span className="status-dot" />{tree === null ? "Pronto" : "Projeto local aberto"}</span>
         <span>{tree === null ? "Dados preservados no dispositivo" : `${tree.measurementCount} medição(ões)`}</span>
         <span className="status-spacer" />
-        {error !== null && <span className="status-error" role="status">{error}</span>}
+        {(importError ?? error) !== null && <span className="status-error" role="alert">{importError ?? error}</span>}
         <span>PlotFast Desktop · F1</span>
       </footer>
     </main>
