@@ -40,4 +40,4 @@ serde_json = "1"
 # expõe wal_checkpoint_v2 (política de checkpoint, Tarefas 5/8). As queries e o
 # ciclo de vida da conexão quente entram nas Tarefas 5–8.
 rusqlite = { version = "0.44", features = ["bundled", "blob", "wal"] }
-resvg = { version = "=0.45.1", default-features = false, features = ["text"] }
+resvg = { version = "=0.51.0", default-features = false, features = ["text"] }
